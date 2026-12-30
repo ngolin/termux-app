@@ -297,7 +297,7 @@ public final class DebianActivity extends Activity {
         @Override public boolean readShiftKey() { return false; }
         @Override public boolean readFnKey() { return false; }
         @Override public boolean shouldBackButtonBeMappedToEscape() { return false; }
-        @Override public boolean shouldEnforceCharBasedInput() { return false; }
+        @Override public boolean shouldEnforceCharBasedInput() { return true; }
         @Override public boolean shouldUseCtrlSpaceWorkaround() { return false; }
         @Override public boolean isTerminalViewSelected() { return true; }
         @Override public boolean onKeyDown(int keyCode, KeyEvent event, TerminalSession source) { return false; }
