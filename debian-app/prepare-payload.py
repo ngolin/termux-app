@@ -65,12 +65,17 @@ def get_debian_layer(directory):
 def build_rootfs(layer, destination):
     # Keep symlinks separate so installation never traverses one while writing a file.
     manifest = []
+    apt_lists = PurePosixPath("var/lib/apt/lists")
     with tarfile.open(layer) as tar, zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
         members = tar.getmembers()
         symlinks = {PurePosixPath(item.name) for item in members if item.issym()}
         for item in members:
             path = PurePosixPath(item.name)
             if path == PurePosixPath(".") and item.isdir():
+                continue
+            # The installer gives files a fresh mtime. APT could otherwise reuse the image's
+            # expired indexes after an HTTP 304 instead of fetching current signed metadata.
+            if path.is_relative_to(apt_lists) and not item.isdir():
                 continue
             if path.is_absolute() or ".." in path.parts or any(parent in symlinks for parent in path.parents):
                 raise ValueError(f"Unsafe Debian archive path {path}")

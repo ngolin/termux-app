@@ -98,7 +98,7 @@ final class DebianRootfs {
         String[] hostEnvironment = {
             "PATH=/system/bin", "LD_LIBRARY_PATH=" + nativeDirectory.getPath(),
             "PROOT_LOADER=" + new File(nativeDirectory, "libproot-loader.so").getPath(),
-            "PROOT_TMP_DIR=" + runtime.getPath(), "PROOT_NO_SECCOMP=1",
+            "PROOT_TMP_DIR=" + runtime.getPath(),
             "PROOT_L2S_DIR=" + new File(root, ".l2s").getPath()
         };
         return new TerminalSession(proot.getPath(), root.getPath(), arguments.toArray(new String[0]),
