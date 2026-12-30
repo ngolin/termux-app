@@ -9,6 +9,7 @@ import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.InputType;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -297,7 +298,11 @@ public final class DebianActivity extends Activity {
         @Override public boolean readShiftKey() { return false; }
         @Override public boolean readFnKey() { return false; }
         @Override public boolean shouldBackButtonBeMappedToEscape() { return false; }
-        @Override public boolean shouldEnforceCharBasedInput() { return true; }
+        @Override public boolean shouldEnforceCharBasedInput() { return false; }
+        @Override public Integer getTerminalInputType() {
+            // A password input type can force the system's secure keyboard.
+            return InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+        }
         @Override public boolean shouldUseCtrlSpaceWorkaround() { return false; }
         @Override public boolean isTerminalViewSelected() { return true; }
         @Override public boolean onKeyDown(int keyCode, KeyEvent event, TerminalSession source) { return false; }

@@ -32,6 +32,9 @@ public interface TerminalViewClient {
 
     boolean shouldEnforceCharBasedInput();
 
+    /** Override the Android input type for the selected terminal, or use the standard behavior. */
+    default Integer getTerminalInputType() { return null; }
+
     boolean shouldUseCtrlSpaceWorkaround();
 
     boolean isTerminalViewSelected();
