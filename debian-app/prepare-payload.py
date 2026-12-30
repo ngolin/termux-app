@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Collect the pinned ARM64 runtime and convert the Debian layer for Android."""
+
+import hashlib
+from io import BytesIO
+import json
+from pathlib import Path, PurePosixPath
+import shutil
+import subprocess
+import sys
+import tarfile
+import urllib.request
+import zipfile
+
+
+DEBIAN_MANIFEST = "ce37a7687975666b0c8a9df65d81d466f03c8bc7296f4e1d36ecc5e4a592e0e7"
+DEBIAN_LAYER = "9ecb652be573c707bd41b8b97f2597c2edd52a5ca421b966f5c8fc8a118ba6ed"
+TERMUX_POOL = "https://packages.termux.dev/apt/termux-main/pool/main/"
+PACKAGES = {
+    "proot": ("p/proot/proot_5.1.107.106_aarch64.deb",
+              "0ac16044ed235e085e9f18ad834ae96220ef46d60a81449b60a65aa18de7c5fa"),
+    "libtalloc": ("libt/libtalloc/libtalloc_2.6.0_aarch64.deb",
+                  "9e1a28ccd53d96cf3f45ee51275f006f642cada4ee551dc38a1a96d4978d753d"),
+    "libandroid-shmem": ("liba/libandroid-shmem/libandroid-shmem_0.7_aarch64.deb",
+                         "0da3a24d558b93c92bcf8d611e0826a99ff96e396b148e6cdf33b47c47c57ff6"),
+}
+PREFIX = "./data/data/com.termux/files/usr/"
+
+
+def sha256(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def download(directory, filename, digest, request):
+    path = directory / filename
+    if path.is_file() and sha256(path) == digest:
+        return path
+    temporary = path.with_suffix(path.suffix + ".part")
+    with urllib.request.urlopen(request, timeout=90) as response, temporary.open("wb") as output:
+        shutil.copyfileobj(response, output)
+    if sha256(temporary) != digest:
+        raise ValueError(f"SHA-256 mismatch for {filename}")
+    temporary.replace(path)
+    return path
+
+
+def get_debian_layer(directory):
+    filename = "debian-trixie-slim-arm64.tar.gz"
+    cached = directory / filename
+    if cached.is_file() and sha256(cached) == DEBIAN_LAYER:
+        return cached
+    with urllib.request.urlopen(
+        "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/debian:pull",
+        timeout=30,
+    ) as response:
+        token = json.load(response)["token"]
+    request = urllib.request.Request(
+        f"https://registry-1.docker.io/v2/library/debian/blobs/sha256:{DEBIAN_LAYER}"
+    )
+    request.add_unredirected_header("Authorization", f"Bearer {token}")
+    return download(directory, filename, DEBIAN_LAYER, request)
+
+
+def build_rootfs(layer, destination):
+    # Keep symlinks separate so installation never traverses one while writing a file.
+    manifest = []
+    with tarfile.open(layer) as tar, zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
+        members = tar.getmembers()
+        symlinks = {PurePosixPath(item.name) for item in members if item.issym()}
+        for item in members:
+            path = PurePosixPath(item.name)
+            if path == PurePosixPath(".") and item.isdir():
+                continue
+            if path.is_absolute() or ".." in path.parts or any(parent in symlinks for parent in path.parents):
+                raise ValueError(f"Unsafe Debian archive path {path}")
+            if any(character in str(path) or character in item.linkname for character in "\t\r\n\0"):
+                raise ValueError(f"Unsupported Debian archive path {path}")
+
+            if item.issym():
+                manifest.append(f"link\t{path}\t{item.linkname}\n")
+                continue
+            if item.isdir():
+                archive.mkdir(f"root/{path}")
+            elif item.isfile() or item.islnk():
+                # Materialize archive hardlinks, even on Android filesystems that forbid link(2).
+                if item.islnk() and not tar.getmember(item.linkname).isfile():
+                    raise ValueError(f"Unsupported hardlink {path} -> {item.linkname}")
+                entry = zipfile.ZipInfo(f"root/{path}")
+                entry.compress_type = zipfile.ZIP_DEFLATED
+                with archive.open(entry, "w") as output, tar.extractfile(item) as content:
+                    shutil.copyfileobj(content, output)
+            else:
+                raise ValueError(f"Unsupported Debian archive entry {path}")
+            manifest.append(f"{item.mode & 0o1777:o}\t{path}\n")
+
+        entry = zipfile.ZipInfo("metadata.tsv")
+        entry.compress_type = zipfile.ZIP_DEFLATED
+        archive.writestr(entry, "".join(manifest))
+
+
+def replace_elf_string(data, original, replacement):
+    """Edit a verified ELF in place, keeping every program header and segment offset."""
+    original += b"\0"
+    if len(replacement) >= len(original) or data.count(original) != 1:
+        raise ValueError(f"Unexpected native binary string {original!r}")
+    return data.replace(original, replacement.ljust(len(original), b"\0"))
+
+
+def prepare_native(package, outputs, native_directory, notices, name):
+    unpacked = subprocess.run(["dpkg-deb", "--fsys-tarfile", package], check=True, capture_output=True)
+    with tarfile.open(fileobj=BytesIO(unpacked.stdout)) as tar:
+        copyright_entry = tar.getmember(f"{PREFIX}share/doc/{name}/copyright")
+        if copyright_entry.issym():
+            # Termux installs these two linked license texts through its base packages.
+            license_name = {"GPL-2.0.txt": "GPL-2", "GPL-3.0.txt": "GPL-3"}[
+                PurePosixPath(copyright_entry.linkname).name
+            ]
+            notice = (Path("/usr/share/common-licenses") / license_name).read_bytes()
+        else:
+            notice = tar.extractfile(copyright_entry).read()
+        (notices / f"{name}.txt").write_bytes(notice)
+        for source, filename in outputs.items():
+            data = tar.extractfile(PREFIX + source).read()
+            if filename != "libproot-loader.so":
+                data = replace_elf_string(data, b"/data/data/com.termux/files/usr/lib", b"$ORIGIN")
+            if filename in ("libproot.so", "libtalloc.so"):
+                data = replace_elf_string(data, b"libtalloc.so.2", b"libtalloc.so")
+            if filename == "libproot.so":
+                # The activity always provides the APK's loader via PROOT_LOADER.
+                data = replace_elf_string(data, b"/data/data/com.termux/files/usr/libexec/proot/loader",
+                                          b"/libproot-loader.so")
+            (native_directory / filename).write_bytes(data)
+
+
+def main(output):
+    downloads = output.parent.parent / "payload-downloads"
+    assets = output / "assets"
+    notices = assets / "licenses"
+    native_directory = output / "jniLibs" / "arm64-v8a"
+    for directory in (downloads, notices, native_directory):
+        directory.mkdir(parents=True, exist_ok=True)
+
+    build_rootfs(get_debian_layer(downloads), assets / "debian.zip")
+    native_files = {
+        "proot": {"bin/proot": "libproot.so", "libexec/proot/loader": "libproot-loader.so"},
+        "libtalloc": {"lib/libtalloc.so.2.6.0": "libtalloc.so"},
+        "libandroid-shmem": {"lib/libandroid-shmem.so": "libandroid-shmem.so"},
+    }
+    for name, (remote, digest) in PACKAGES.items():
+        package = download(downloads, Path(remote).name, digest, TERMUX_POOL + remote)
+        prepare_native(package, native_files[name], native_directory, notices, name)
+    (notices / "debian-image.txt").write_text(
+        f"Docker Official Image library/debian:trixie-slim, linux/arm64\n"
+        f"Manifest sha256:{DEBIAN_MANIFEST}\nLayer sha256:{DEBIAN_LAYER}\n"
+        "Debian package notices are inside the rootfs under /usr/share/doc.\n",
+        encoding="utf-8",
+    )
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))

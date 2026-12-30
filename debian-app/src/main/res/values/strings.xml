@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">Debian Shell</string>
+    <string name="preparing_debian">Preparing Debian…</string>
+    <string name="startup_error">Debian could not start</string>
+    <string name="session_ended">Shell exited (%1$d)</string>
+    <string name="restart_shell">Open shell</string>
+    <string name="retry">Retry</string>
+    <string name="paste">Paste</string>
+    <string name="terminal_clip">Terminal text</string>
+    <string name="arrow_left">Left arrow</string>
+    <string name="arrow_up">Up arrow</string>
+    <string name="arrow_down">Down arrow</string>
+    <string name="arrow_right">Right arrow</string>
+    <style name="DebianShellTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#FF7198</item>
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:navigationBarColor">#181818</item>
+        <item name="android:statusBarColor">#181818</item>
+    </style>
+</resources>

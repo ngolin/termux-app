@@ -1,0 +1,48 @@
+plugins {
+    id 'com.android.application'
+}
+
+def payload = layout.buildDirectory.dir('generated/debianPayload')
+def prepareDebianPayload = tasks.register('prepareDebianPayload', Exec) {
+    def script = file('prepare-payload.py')
+    inputs.file(script)
+    outputs.dir(payload)
+    commandLine 'python3', script, payload.get().asFile
+}
+
+android {
+    namespace 'io.termax.debian'
+    compileSdkVersion project.properties.compileSdkVersion.toInteger()
+
+    defaultConfig {
+        applicationId 'io.termax.debian'
+        minSdkVersion 28
+        targetSdkVersion project.properties.targetSdkVersion.toInteger()
+        versionCode 1
+        versionName '0.1.0'
+
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+    }
+
+    sourceSets.main {
+        assets.srcDir payload.map { it.dir('assets') }
+        jniLibs.srcDir payload.map { it.dir('jniLibs') }
+    }
+
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging true
+            // The APK carries two executable ELF files in addition to JNI libraries.
+            keepDebugSymbols += ['**/libproot.so', '**/libproot-loader.so']
+        }
+    }
+
+    // Only the Debian application needs these generated assets.
+    tasks.named('preBuild').configure { dependsOn prepareDebianPayload }
+}
+
+dependencies {
+    implementation project(':terminal-view')
+}
