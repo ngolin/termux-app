@@ -4,11 +4,14 @@
 import hashlib
 from io import BytesIO
 import json
+import os
 from pathlib import Path, PurePosixPath
+import shlex
 import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import urllib.request
 import zipfile
 
@@ -16,9 +19,10 @@ import zipfile
 DEBIAN_MANIFEST = "ce37a7687975666b0c8a9df65d81d466f03c8bc7296f4e1d36ecc5e4a592e0e7"
 DEBIAN_LAYER = "9ecb652be573c707bd41b8b97f2597c2edd52a5ca421b966f5c8fc8a118ba6ed"
 TERMUX_POOL = "https://packages.termux.dev/apt/termux-main/pool/main/"
+PROOT_VERSION = "5.1.107.107"
+PROOT_COMMIT = "38186ea7fbdd3b2dafdac8c60d441b4933694109"
+PROOT_SHA256 = "732fca1d50e79f6f5d3a9d9a480c05024b0399356ee1d6fb4b2b90fc551f6988"
 PACKAGES = {
-    "proot": ("p/proot/proot_5.1.107.106_aarch64.deb",
-              "0ac16044ed235e085e9f18ad834ae96220ef46d60a81449b60a65aa18de7c5fa"),
     "libtalloc": ("libt/libtalloc/libtalloc_2.6.0_aarch64.deb",
                   "9e1a28ccd53d96cf3f45ee51275f006f642cada4ee551dc38a1a96d4978d753d"),
     "libandroid-shmem": ("liba/libandroid-shmem/libandroid-shmem_0.7_aarch64.deb",
@@ -112,7 +116,7 @@ def replace_elf_string(data, original, replacement):
     return data.replace(original, replacement.ljust(len(original), b"\0"))
 
 
-def prepare_native(package, outputs, native_directory, notices, name):
+def prepare_native_dependency(package, source, headers, native_directory, notices, name):
     unpacked = subprocess.run(["dpkg-deb", "--fsys-tarfile", package], check=True, capture_output=True)
     with tarfile.open(fileobj=BytesIO(unpacked.stdout)) as tar:
         copyright_entry = tar.getmember(f"{PREFIX}share/doc/{name}/copyright")
@@ -125,20 +129,44 @@ def prepare_native(package, outputs, native_directory, notices, name):
         else:
             notice = tar.extractfile(copyright_entry).read()
         (notices / f"{name}.txt").write_bytes(notice)
-        for source, filename in outputs.items():
-            data = tar.extractfile(PREFIX + source).read()
-            if filename != "libproot-loader.so":
-                data = replace_elf_string(data, b"/data/data/com.termux/files/usr/lib", b"$ORIGIN")
-            if filename in ("libproot.so", "libtalloc.so"):
-                data = replace_elf_string(data, b"libtalloc.so.2", b"libtalloc.so")
-            if filename == "libproot.so":
-                # The activity always provides the APK's loader via PROOT_LOADER.
-                data = replace_elf_string(data, b"/data/data/com.termux/files/usr/libexec/proot/loader",
-                                          b"/libproot-loader.so")
-            (native_directory / filename).write_bytes(data)
+        data = tar.extractfile(PREFIX + source).read()
+        data = replace_elf_string(data, b"/data/data/com.termux/files/usr/lib", b"$ORIGIN")
+        if name == "libtalloc":
+            data = replace_elf_string(data, b"libtalloc.so.2", b"libtalloc.so")
+        (native_directory / f"{name}.so").write_bytes(data)
+
+        header = {"libtalloc": "talloc.h", "libandroid-shmem": "sys/shm.h"}[name]
+        destination = headers / header
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(tar.extractfile(f"{PREFIX}include/{header}").read())
 
 
-def main(output):
+def build_proot(downloads, ndk, work, native_directory, notices):
+    # This release includes upstream's AArch64 loader stack alignment fix (2977dee).
+    source = download(downloads, f"proot-{PROOT_VERSION}.tar.gz", PROOT_SHA256,
+                      f"https://codeload.github.com/termux/proot/tar.gz/{PROOT_COMMIT}")
+    with tarfile.open(source) as archive:
+        archive.extractall(work, filter="data")
+    tree = work / f"proot-{PROOT_COMMIT}"
+    toolchain = ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin"
+    headers = shlex.quote(str(work / "include"))
+    libraries = shlex.quote(str(native_directory))
+    env = dict(os.environ, CPPFLAGS=f'-I{headers} -DARG_MAX=131072 -DVERSION=\\"{PROOT_VERSION}\\"',
+               LDFLAGS=f"-L{libraries}")
+    subprocess.run([
+        "make", "-C", tree / "src", f"-j{min(os.cpu_count() or 1, 8)}",
+        f"CC={shlex.quote(str(toolchain / 'aarch64-linux-android28-clang'))}",
+        "PROOT_WITH_LIBANDROID_SHMEM=true", "HAS_LOADER_32BIT=",
+        "PROOT_UNBUNDLE_LOADER=/libproot-loader.so", "proot",
+    ], check=True, env=env)
+
+    for executable, filename in (("proot", "libproot.so"), ("loader/loader", "libproot-loader.so")):
+        subprocess.run([toolchain / "llvm-strip", "-o", native_directory / filename, tree / "src" / executable],
+                       check=True)
+    shutil.copyfile(tree / "COPYING", notices / "proot.txt")
+
+
+def main(output, ndk):
     downloads = output.parent.parent / "payload-downloads"
     assets = output / "assets"
     notices = assets / "licenses"
@@ -147,14 +175,15 @@ def main(output):
         directory.mkdir(parents=True, exist_ok=True)
 
     build_rootfs(get_debian_layer(downloads), assets / "debian.zip")
-    native_files = {
-        "proot": {"bin/proot": "libproot.so", "libexec/proot/loader": "libproot-loader.so"},
-        "libtalloc": {"lib/libtalloc.so.2.6.0": "libtalloc.so"},
-        "libandroid-shmem": {"lib/libandroid-shmem.so": "libandroid-shmem.so"},
-    }
-    for name, (remote, digest) in PACKAGES.items():
-        package = download(downloads, Path(remote).name, digest, TERMUX_POOL + remote)
-        prepare_native(package, native_files[name], native_directory, notices, name)
+    with tempfile.TemporaryDirectory(prefix="debian-proot-") as directory:
+        work = Path(directory)
+        native_sources = {"libtalloc": "lib/libtalloc.so.2.6.0",
+                          "libandroid-shmem": "lib/libandroid-shmem.so"}
+        for name, (remote, digest) in PACKAGES.items():
+            package = download(downloads, Path(remote).name, digest, TERMUX_POOL + remote)
+            prepare_native_dependency(package, native_sources[name], work / "include", native_directory,
+                                      notices, name)
+        build_proot(downloads, ndk, work, native_directory, notices)
     (notices / "debian-image.txt").write_text(
         f"Docker Official Image library/debian:trixie-slim, linux/arm64\n"
         f"Manifest sha256:{DEBIAN_MANIFEST}\nLayer sha256:{DEBIAN_LAYER}\n"
@@ -164,4 +193,4 @@ def main(output):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve())

@@ -5,21 +5,25 @@ plugins {
 def payload = layout.buildDirectory.dir('generated/debianPayload')
 def prepareDebianPayload = tasks.register('prepareDebianPayload', Exec) {
     def script = file('prepare-payload.py')
+    def ndkDirectory = androidComponents.sdkComponents.ndkDirectory
     inputs.file(script)
+    inputs.property('ndkVersion', project.properties.ndkVersion)
     outputs.dir(payload)
     commandLine 'python3', script, payload.get().asFile
+    argumentProviders.add({ [ndkDirectory.get().asFile.absolutePath] } as CommandLineArgumentProvider)
 }
 
 android {
     namespace 'io.termax.debian'
     compileSdkVersion project.properties.compileSdkVersion.toInteger()
+    ndkVersion project.properties.ndkVersion
 
     defaultConfig {
         applicationId 'io.termax.debian'
         minSdkVersion 28
         targetSdkVersion project.properties.targetSdkVersion.toInteger()
-        versionCode 2
-        versionName '0.1.1'
+        versionCode 3
+        versionName '0.1.2'
 
         ndk {
             abiFilters 'arm64-v8a'
