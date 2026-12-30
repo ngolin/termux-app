@@ -5,7 +5,6 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.Handler;
@@ -79,7 +78,6 @@ public final class DebianActivity extends Activity {
 
         terminal = new TerminalView(this, null);
         terminal.setTerminalViewClient(shell);
-        terminal.setTypeface(Typeface.MONOSPACE);
         terminal.setTextSize(sp(shell.textSize));
         terminal.setFocusableInTouchMode(true);
         screen.addView(terminal, new FrameLayout.LayoutParams(-1, -1));
