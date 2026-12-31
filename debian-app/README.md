@@ -49,6 +49,7 @@ Use the built-in Chinese help to look up permissions and copy complete Intent re
 
 ```sh
 android-cli help
+android-cli help app
 android-cli help sms
 android-cli help phone
 android-cli help wechat
@@ -59,6 +60,8 @@ android-cli help intent VIEW
 android-cli help intent OPEN_DOCUMENT
 android-cli help intent APPLICATION_DETAILS_SETTINGS
 ```
+
+Run `android-cli app info` to query the installed Debian Shell APK, or `android-cli app info io.termax.debian` to specify its package name explicitly. A successful reply contains `package`, `versionName` (possibly null), `versionCode` and `targetSdk`. No runtime permission is required. Android can hide installed packages, so `not_found_or_not_visible` does not prove an app is absent.
 
 The examples cover common cases. Other permission names and Intent actions use the same parameterized commands. Run `android-cli help permission NAME` or `android-cli help intent ACTION` for the general syntax and Android Developers and AOSP references when a name has no dedicated example.
 

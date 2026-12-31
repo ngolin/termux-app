@@ -14,6 +14,7 @@ static const char overview[] =
     "  android-cli help intent ACTION\n"
     "\n"
     "常用场景（在手机上打开 Debian Shell 后执行）\n"
+    "  android-cli help app          查询 Debian Shell 或其他可见应用的 APK 版本\n"
     "  android-cli help sms          填写短信、确认发送、读取短信\n"
     "  android-cli help phone        打开拨号界面并确认呼叫\n"
     "  android-cli help wechat       将文本分享给微信好友或群聊\n"
@@ -25,6 +26,7 @@ static const char overview[] =
     "  android-cli help intent APPLICATION_DETAILS_SETTINGS  应用设置\n"
     "\n"
     "命令\n"
+    "  app info [PACKAGE]\n"
     "  permission catalog | list | settings\n"
     "  permission check NAME\n"
     "  permission request NAME [--timeout SECONDS]\n"
@@ -239,6 +241,17 @@ static const char intent[] =
     "\n"
     "按动作查看示例或官方参考链接  android-cli help intent ACTION\n";
 
+static const char app[] =
+    "应用信息 · android-cli app info [PACKAGE]\n"
+    "  android-cli app info                   默认查询当前 Debian Shell APK\n"
+    "  android-cli app info io.termax.debian  显式指定 Debian Shell 包名\n"
+    "\n"
+    "成功时 status 为 ok，package 为应用包名，versionName 为版本名称（可能为 null），\n"
+    "versionCode 为整数版本号，targetSdk 为应用的目标 Android API 级别。\n"
+    "无需运行时授权。查询其他应用时受 Android 默认包可见性限制。\n"
+    "not_found_or_not_visible 表示未安装或不可见，不能据此断定应用未安装。\n"
+    "包名格式错误或参数过多时返回 invalid_request。失败时退出码为非零。\n";
+
 static const char battery[] =
     "电池状态\n"
     "  android-cli battery status\n"
@@ -254,6 +267,7 @@ static const struct {
     const char *name;
     const char *text;
 } help_topics[] = {
+    {"app", app},
     {"sms", sms},
     {"phone", phone},
     {"wechat", wechat},

@@ -7,6 +7,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PermissionGroupInfo;
 import android.content.pm.PermissionInfo;
@@ -149,6 +150,9 @@ final class AndroidCli {
     // also check a verified agent identity here when the app has agent isolation.
     private JSONObject dispatch(String group, String verb, List<String> arguments) throws Exception {
         switch (group + " " + verb) {
+            case "app info":
+                if (arguments.size() > 1) throw new IllegalArgumentException("Use android-cli app info [PACKAGE].");
+                return appInfo(arguments.isEmpty() ? context.getPackageName() : arguments.get(0));
             case "permission catalog":
                 exact(arguments, 0);
                 return permissionCatalog();
@@ -231,6 +235,22 @@ final class AndroidCli {
                 return readDocument(arguments.get(0));
             default:
                 throw new IllegalArgumentException("Unknown command. Run android-cli --help.");
+        }
+    }
+
+    private JSONObject appInfo(String name) {
+        if (!name.matches("[A-Za-z][A-Za-z0-9_.]*") || name.contains("..") || name.endsWith(".")) {
+            throw new IllegalArgumentException("Expected an Android package name.");
+        }
+        try {
+            PackageInfo info = context.getPackageManager().getPackageInfo(name, 0);
+            return response("ok", "package", info.packageName,
+                "versionName", info.versionName == null ? JSONObject.NULL : info.versionName,
+                "versionCode", info.getLongVersionCode(),
+                "targetSdk", info.applicationInfo.targetSdkVersion);
+        } catch (PackageManager.NameNotFoundException unavailable) {
+            // Android deliberately gives the same result for missing and filtered packages.
+            return response("not_found_or_not_visible", "package", name);
         }
     }
 
