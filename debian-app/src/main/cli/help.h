@@ -6,7 +6,7 @@ static const char overview[] =
     "\n"
     "通用调用 · 下方示例只是常用场景\n"
     "  所有权限名都可传给 permission check NAME 和 permission request NAME。\n"
-    "  先查 declared、runtime 和 granted。仅当已声明、可运行时申请且尚未授权时再申请。\n"
+    "  先查 declared、runtime 和 granted。普通权限按需申请，所有文件访问需在设置中开启。\n"
     "  intent start 和 intent broadcast 接受完整的系统或第三方 action 名称。\n"
     "  能否执行取决于 Android 权限、目标组件和桥接支持的参数。\n"
     "  常用场景直接看本地示例。其他名称可用以下命令查看用法和参考链接。\n"
@@ -15,6 +15,7 @@ static const char overview[] =
     "\n"
     "常用场景（在手机上打开 Debian Shell 后执行）\n"
     "  android-cli help app          查询 Debian Shell 或其他可见应用的 APK 版本\n"
+    "  android-cli help storage      手机相册、下载目录和共享存储读写权限\n"
     "  android-cli help sms          填写短信、确认发送、读取短信\n"
     "  android-cli help phone        打开拨号界面并确认呼叫\n"
     "  android-cli help wechat       将文本分享给微信好友或群聊\n"
@@ -167,6 +168,16 @@ static const char app_settings[] =
     "第一条打开 Debian Shell 的应用详情。第二条可替换 package: 后的应用包名。\n"
     "在系统界面中手动调整权限，回到终端后用 android-cli permission list 复查本应用授权。\n";
 
+static const char storage[] =
+    "手机共享存储 · Android 11 及以上\n"
+    "  android-cli permission check MANAGE_EXTERNAL_STORAGE\n"
+    "  android-cli permission request MANAGE_EXTERNAL_STORAGE --timeout 120\n"
+    "这是特殊访问权限。仅在用户同意后从前台申请，在系统设置中手动开启并返回。\n"
+    "开启后重新启动本机 Agent、终端或后台服务。新会话中 EXTERNAL_STORAGE=/sdcard。\n"
+    "  ls /sdcard/DCIM /sdcard/Pictures /sdcard/Download\n"
+    "读写直接影响手机文件，所有本机 Agent、脚本和服务共享权限。其他应用私有目录仍受限。\n"
+    "只需单个文件时优先用 android-cli help intent OPEN_DOCUMENT。\n";
+
 static const char permission[] =
     "权限 · Android 授权给 Debian Shell\n"
     "  android-cli permission catalog            列出系统可见的平台权限\n"
@@ -178,11 +189,12 @@ static const char permission[] =
     "权限名可写 READ_SMS 或 android.permission.READ_SMS。\n"
     "known 表示系统识别，declared 表示 APK 已声明，granted 表示已获授权。\n"
     "runtime 表示运行时权限，hard_restricted 表示还受安装来源限制。\n"
-    "request 只对已声明的运行时权限发起申请。--timeout 取 1 到 180 秒，默认 60。\n"
+    "request 支持已声明的运行时权限及所有文件访问。--timeout 取 1 到 180 秒，默认 60。\n"
     "not_declared 表示清单未声明，unsupported 表示无法通过此方式请求，\n"
     "denied 表示未获授权。请按需申请，同一应用 UID 的进程共享授权。\n"
     "\n"
     "本 APK 声明的权限\n"
+    "  MANAGE_EXTERNAL_STORAGE     共享存储读写，详见 android-cli help storage\n"
     "  READ_SMS                     读取短信内容与号码，按需申请\n"
     "  POST_NOTIFICATIONS           Android 13 起申请显示通知\n"
     "  INTERNET                     网络连接，安装时授予\n"
@@ -268,6 +280,8 @@ static const struct {
     const char *text;
 } help_topics[] = {
     {"app", app},
+    {"storage", storage},
+    {"android.permission.MANAGE_EXTERNAL_STORAGE", storage},
     {"sms", sms},
     {"phone", phone},
     {"wechat", wechat},

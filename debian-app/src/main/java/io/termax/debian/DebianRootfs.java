@@ -158,6 +158,11 @@ final class DebianRootfs {
             "-b", new File(nativeDirectory, "libandroid-cli.so").getPath() + ":/usr/local/bin/android-cli!",
             "-b", new File(runtime, "shm").getPath() + ":/dev/shm", "-w", "/root"
         ));
+        // Recheck on every launch. An existing PRoot process keeps its original bind table.
+        String shared = SharedStorage.writablePath();
+        if (shared != null) {
+            arguments.addAll(Arrays.asList("-b", shared + ":/sdcard!", "-b", shared + ":" + shared + "!"));
+        }
         if (resolver != null) {
             arguments.add("-b");
             arguments.add(resolver.getPath() + ":/etc/resolv.conf");
@@ -168,6 +173,7 @@ final class DebianRootfs {
             "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
             "SVDIR=" + RunitServices.SERVICE_DIR
         ));
+        if (shared != null) arguments.add("EXTERNAL_STORAGE=/sdcard");
         arguments.addAll(Arrays.asList(guestCommand));
         return arguments;
     }
@@ -177,6 +183,8 @@ final class DebianRootfs {
             "PATH=/system/bin", "LD_LIBRARY_PATH=" + nativeDirectory.getPath(),
             "PROOT_LOADER=" + new File(nativeDirectory, "libproot-loader.so").getPath(),
             "PROOT_TMP_DIR=" + runtime.getPath(),
+            // Keep bind placeholders out of the guest even if Android kills PRoot.
+            "PROOT_DONT_POLLUTE_ROOTFS=1",
             "PROOT_L2S_DIR=" + new File(root, ".l2s").getPath()
         };
     }

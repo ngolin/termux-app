@@ -28,6 +28,9 @@ public final class AndroidCliActivity extends Activity {
     private void launch() {
         try {
             switch (interaction.operation) {
+                case "storage":
+                    SharedStorage.openSettings(this, CALLBACK);
+                    break;
                 case "permission":
                     requestPermissions(new String[]{interaction.permission}, CALLBACK);
                     break;
@@ -60,6 +63,13 @@ public final class AndroidCliActivity extends Activity {
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (interaction == null || requestCode != CALLBACK) return;
+        if ("storage".equals(interaction.operation)) {
+            // Settings does not report the switch state through resultCode.
+            boolean granted = SharedStorage.granted();
+            complete(AndroidCli.response(granted ? "ok" : "denied", "permission", interaction.permission,
+                "granted", granted));
+            return;
+        }
         JSONObject description = AndroidCli.describe(data);
         if (resultCode == RESULT_OK && data != null && data.getData() != null
             && Intent.ACTION_OPEN_DOCUMENT.equals(interaction.intent.getAction())

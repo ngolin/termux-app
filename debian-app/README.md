@@ -77,6 +77,10 @@ android-cli intent start --action android.intent.action.OPEN_DOCUMENT --mime tex
   --category android.intent.category.OPENABLE --for-result --timeout 120
 ```
 
+On Android 11 or later, use `android-cli help storage` to review [all files access](https://developer.android.com/training/data-storage/manage-all-files). To share the current Android user's primary volume, run `android-cli permission request MANAGE_EXTERNAL_STORAGE --timeout 120`, enable access in Settings and return. Check the switch with `android-cli permission check MANAGE_EXTERNAL_STORAGE`. Restart affected terminals, agents and service supervisors after changing access.
+
+When granted and mounted read/write, new PRoot sessions expose the same files at `/sdcard` and the original Android volume path, and set `EXTERNAL_STORAGE=/sdcard`. All local processes, including SSH sessions, can change or delete shared files. Other apps' private data stays protected. Prefer the system document picker for individual files.
+
 Open the terminal on the phone before requesting a permission or launching an Android activity. Android shows its own permission prompt or app settings. The catalog reports the platform permissions visible to the app, and the request command accepts runtime permissions declared by Debian Shell. `sms list` requires `READ_SMS`, which Android restricts by install source as well as user consent. `sms compose` and `phone dial` open the system messaging or dialing UI.
 
 `intent send` accepts one JSON object. Pass it as an argument or use `--stdin` to pass it from a file or pipe. The entire request including arguments and framing is limited to 16 KiB. For example, an agent can open the system dialer with this request.

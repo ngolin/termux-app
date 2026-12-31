@@ -173,6 +173,9 @@ final class AndroidCli {
                 JSONObject state = permission(name);
                 if (state.optBoolean("granted")) return response("ok", "permission", state);
                 if (!state.optBoolean("declared")) return response("not_declared", "permission", state);
+                if (Manifest.permission.MANAGE_EXTERNAL_STORAGE.equals(name) && SharedStorage.supported()) {
+                    return interact(new Interaction("storage", name, null), options.timeout());
+                }
                 if (!state.optBoolean("runtime")) return response("unsupported", "permission", state);
                 return interact(new Interaction("permission", name, null), options.timeout());
             }
@@ -306,7 +309,8 @@ final class AndroidCli {
         return new JSONObject().put("name", name)
             .put("known", info != null)
             .put("declared", declared.contains(name))
-            .put("granted", context.checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED)
+            .put("granted", Manifest.permission.MANAGE_EXTERNAL_STORAGE.equals(name)
+                ? SharedStorage.granted() : context.checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED)
             .put("runtime", info != null && info.getProtection() == PermissionInfo.PROTECTION_DANGEROUS)
             .put("protection", info == null ? JSONObject.NULL : info.getProtection())
             .put("protection_flags", info == null ? JSONObject.NULL : info.getProtectionFlags())

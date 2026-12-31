@@ -7,6 +7,7 @@ description: 在 Debian Shell 中操作这台 Android 手机时使用。任意�
 
 使用内置的 `/usr/local/bin/android-cli`。先按任务查看本地帮助，无需安装 ADB。
 
+- 访问手机相册或下载目录，先查看 `android-cli help storage`。若 `$EXTERNAL_STORAGE` 为 `/sdcard`，可以直接操作该目录下的真实文件。仅需单个文件时优先使用系统选择器。
 - 查电量，运行 `android-cli battery status`。
 - 读取短信或填写短信草稿，查看 `android-cli help sms`。拨号、微信分享分别查看 `android-cli help phone` 和 `android-cli help wechat`。
 - 打开链接或选择文件，查看 `android-cli help intent VIEW` 或 `android-cli help intent OPEN_DOCUMENT`。其他操作用 `android-cli help intent ACTION` 查参数和回执。
