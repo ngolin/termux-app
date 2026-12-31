@@ -27,6 +27,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
@@ -74,6 +75,7 @@ final class DebianRootfs {
         Files.createDirectories(runtime.toPath());
         Files.createDirectories(new File(root, ".l2s").toPath());
         Files.createDirectories(new File(runtime, "shm").toPath());
+        installAgentSkills(context.getAssets(), root.toPath().resolve("root"));
         try {
             AndroidCli.start(context, root.toPath().resolve("run/debian-shell/android-cli.sock"));
         } catch (IOException failure) {
@@ -86,6 +88,45 @@ final class DebianRootfs {
             }
         }
         return new DebianRootfs(root, runtime, nativeDirectory, writeResolver(context, runtime));
+    }
+
+    // Run on upgrades too. Keep the skill independent of the shell's working directory.
+    private static void installAgentSkills(AssetManager assets, Path home) {
+        if (!Files.isDirectory(home, LinkOption.NOFOLLOW_LINKS)) return;
+        try {
+            Path directory = ensureDirectories(home, ".agents", "skills", "android-cli");
+            Path skill = directory.resolve("SKILL.md");
+            if (!Files.exists(skill, LinkOption.NOFOLLOW_LINKS)) {
+                Path temp = Files.createTempFile(directory, ".skill-", ".tmp");
+                try (InputStream input = assets.open("skills/android-cli/SKILL.md")) {
+                    Files.copy(input, temp, StandardCopyOption.REPLACE_EXISTING);
+                    Files.move(temp, skill);
+                } finally {
+                    Files.deleteIfExists(temp);
+                }
+            }
+
+            // Claude Code discovers personal skills under ~/.claude/skills only.
+            if (!Files.isRegularFile(skill, LinkOption.NOFOLLOW_LINKS)) return;
+            Path claude = ensureDirectories(home, ".claude", "skills");
+            Path alias = claude.resolve("android-cli");
+            if (!Files.exists(alias, LinkOption.NOFOLLOW_LINKS)) {
+                Files.createSymbolicLink(alias, claude.relativize(directory));
+            }
+        } catch (IOException failure) {
+            Log.w("DebianShell", "Could not set up android-cli skill", failure);
+        }
+    }
+
+    // Do not follow guest-controlled symlinks when writing from outside PRoot.
+    private static Path ensureDirectories(Path directory, String... names) throws IOException {
+        for (String name : names) {
+            directory = directory.resolve(name);
+            if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
+                Files.createDirectory(directory);
+            }
+        }
+        return directory;
     }
 
     TerminalSession openShell(TerminalSessionClient client) {

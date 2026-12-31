@@ -89,3 +89,9 @@ Set `mode` to `activity`, `activity_result`, `broadcast`, or `ordered_broadcast`
 The `activity_result` and `ordered_broadcast` modes return Android's result code and supported data fields when the target provides them. If the document picker returns a readable URI, the bridge captures up to 1 MiB while Android's temporary grant is active. Use the returned `document_id` with `android-cli document read ID` to read the snapshot as Base64. Up to eight snapshots are kept in memory for the current app process. The `intent start` and `intent broadcast` flag forms use the same bridge. `intent listen` waits for one supported battery or power event.
 
 Android permissions apply to Debian Shell's app UID. All processes using the bridge in that UID share these permissions. The request dispatcher is the point where a future agent policy can enforce per-agent rules once there are verifiable agent identities.
+
+### Agent discovery
+
+When preparing a new or existing Debian home, the app seeds `~/.agents/skills/android-cli/SKILL.md`. Pi, Codex, CodeBuddy and Doubao CLI can discover it from any working directory. Claude Code uses a relative symlink at `~/.claude/skills/android-cli` to the same directory. Existing skill files and Claude entries are preserved. No project files are changed.
+
+Start a new agent session after upgrading. The agent must use this Debian home and enable personal skills. For hosts without skill discovery, include this hint in the agent's startup instructions: “For operations on this Android phone, run `android-cli help` in Debian Shell.” Discovery does not grant permissions or guarantee tool selection.
