@@ -4,13 +4,25 @@ static const char overview[] =
     "用法  android-cli [--stdin] 命令 参数...\n"
     "      android-cli help [主题]    或    android-cli 主题 --help\n"
     "\n"
+    "通用调用 · 下方示例只是常用场景\n"
+    "  所有权限名都可传给 permission check NAME 和 permission request NAME。\n"
+    "  先查 declared、runtime 和 granted。仅当已声明、可运行时申请且尚未授权时再申请。\n"
+    "  intent start 和 intent broadcast 接受完整的系统或第三方 action 名称。\n"
+    "  能否执行取决于 Android 权限、目标组件和桥接支持的参数。\n"
+    "  常用场景直接看本地示例。其他名称可用以下命令查看用法和参考链接。\n"
+    "  android-cli help permission NAME\n"
+    "  android-cli help intent ACTION\n"
+    "\n"
     "常用场景（在手机上打开 Debian Shell 后执行）\n"
     "  android-cli help sms          填写短信、确认发送、读取短信\n"
     "  android-cli help phone        打开拨号界面并确认呼叫\n"
     "  android-cli help wechat       将文本分享给微信好友或群聊\n"
     "  android-cli help permission   权限定义、申请和撤销\n"
     "  android-cli help intent       JSON 字段、模式、回执与错误\n"
-    "  也可按名称查询，例如 help permission READ_SMS 或 help intent SENDTO。\n"
+    "  android-cli help permission CAMERA       相机、麦克风和定位\n"
+    "  android-cli help intent VIEW             打开链接\n"
+    "  android-cli help intent OPEN_DOCUMENT    选择文件并读取内容\n"
+    "  android-cli help intent APPLICATION_DETAILS_SETTINGS  应用设置\n"
     "\n"
     "命令\n"
     "  permission catalog | list | settings\n"
@@ -98,6 +110,61 @@ static const char wechat[] =
     "submitted 只表示系统已受理请求。若返回 no_handler，请检查当前用户下的\n"
     "微信版本是否支持文本分享，也可删掉 package 这一行，从系统候选应用选择。\n";
 
+static const char permission_reference[] =
+    "所有权限名均可通过通用命令查询和提交申请。请将 NAME 替换为权限名。\n"
+    "  android-cli permission check NAME\n"
+    "  android-cli permission request NAME\n"
+    "申请前检查 declared=true、runtime=true、granted=false。最终由 Android 决定能否授权。\n"
+    "Android Developers · 权限名称和用途\n"
+    "  https://developer.android.com/reference/android/Manifest.permission\n"
+    "AOSP Android 17 · 权限声明与保护级别\n"
+    "  https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-17.0.0_r1/core/res/AndroidManifest.xml\n";
+
+static const char intent_reference[] =
+    "其他动作也支持用完整 action 字符串传参，包括第三方应用定义的动作。\n"
+    "  android-cli intent start --action ACTION [--data URI] [--for-result]\n"
+    "  android-cli intent broadcast --action ACTION --package PACKAGE [--ordered]\n"
+    "完整 JSON 字段、回执和超时用法见 android-cli help intent。\n"
+    "实际执行取决于权限和接收组件。受保护广播限系统发送，listen 仅支持部分电池和电源事件。\n"
+    "Android Developers · 常用动作、参数和返回值\n"
+    "  https://developer.android.com/guide/components/intents-common\n"
+    "  https://developer.android.com/reference/android/content/Intent\n"
+    "  https://developer.android.com/reference/android/provider/Settings\n"
+    "AOSP Android 17 · Intent 定义和受保护广播清单\n"
+    "  https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-17.0.0_r1/core/java/android/content/Intent.java\n"
+    "  https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-17.0.0_r1/core/res/AndroidManifest.xml\n";
+
+static const char sensors[] =
+    "相机、麦克风和定位 · 查看运行时权限\n"
+    "  android-cli permission check CAMERA                使用相机\n"
+    "  android-cli permission check RECORD_AUDIO          录音\n"
+    "  android-cli permission check ACCESS_COARSE_LOCATION  大致位置\n"
+    "  android-cli permission check ACCESS_FINE_LOCATION    精确位置\n"
+    "这些权限在本版 APK 中均未声明，check 返回 declared=false，request 返回 not_declared。\n"
+    "查看设备上的实际授权时请看 granted 字段。\n";
+
+static const char view[] =
+    "打开链接 · android.intent.action.VIEW\n"
+    "  android-cli intent start --action android.intent.action.VIEW --data https://example.org\n"
+    "data 是要打开的 URI。系统选择浏览器或匹配该链接的应用。请先将 Debian Shell 切到前台。\n"
+    "submitted 表示系统已受理打开请求，no_handler 表示找不到匹配应用。\n";
+
+static const char open_document[] =
+    "选择文件 · android.intent.action.OPEN_DOCUMENT\n"
+    "  android-cli intent start --action android.intent.action.OPEN_DOCUMENT --mime text/plain --category android.intent.category.OPENABLE --for-result --timeout 120\n"
+    "在手机上选择一个文件。--mime 可改为 '*/*'，--for-result 等待选择结果。\n"
+    "系统临时授权读取所选文件，无需申请全盘存储权限。取消选择返回 cancelled。\n"
+    "若返回 document_id，将下方 ID 替换为该值，读取 Base64 内容。\n"
+    "  android-cli document read ID\n"
+    "每份快照上限 1 MiB，应用进程仅保留最近八份。\n";
+
+static const char app_settings[] =
+    "应用详情 · android.settings.APPLICATION_DETAILS_SETTINGS\n"
+    "  android-cli permission settings\n"
+    "  android-cli intent start --action android.settings.APPLICATION_DETAILS_SETTINGS --data package:io.termax.debian\n"
+    "第一条打开 Debian Shell 的应用详情。第二条可替换 package: 后的应用包名。\n"
+    "在系统界面中手动调整权限，回到终端后用 android-cli permission list 复查本应用授权。\n";
+
 static const char permission[] =
     "权限 · Android 授权给 Debian Shell\n"
     "  android-cli permission catalog            列出系统可见的平台权限\n"
@@ -123,7 +190,10 @@ static const char permission[] =
     "\n"
     "短信编辑、拨号和微信文本分享由目标应用确认，无需申请上述运行时权限。\n"
     "直接发送短信的 SEND_SMS、直接拨号的 CALL_PHONE 均未声明。\n"
-    "示例见 android-cli help sms、android-cli help phone、android-cli help wechat。\n";
+    "示例  android-cli permission check POST_NOTIFICATIONS\n"
+    "      android-cli permission request POST_NOTIFICATIONS\n"
+    "其他常用查询见 android-cli help permission CAMERA。\n"
+    "按名称查看示例或官方参考链接  android-cli help permission NAME\n";
 
 static const char intent[] =
     "Intent · 将操作和参数交给 Android\n"
@@ -149,6 +219,7 @@ static const char intent[] =
     "两种广播都必须指定 package 或 component。启动界面需 Debian Shell 在前台。\n"
     "submitted 表示系统已受理请求。目标应用决定是否提供结果。\n"
     "发送短信、拨号、分享请分别查看 help sms、help phone、help wechat。\n"
+    "打开链接、选择文件和应用设置请查看 help intent VIEW、OPEN_DOCUMENT、APPLICATION_DETAILS_SETTINGS。\n"
     "\n"
     "等价选项\n"
     "  intent start --action ACTION [--for-result]\n"
@@ -164,7 +235,9 @@ static const char intent[] =
     "  no_handler         没有应用能处理该 Intent\n"
     "  invalid_request    检查字段名、类型、URI 和 JSON 格式\n"
     "  busy               等待正在进行的交互结束\n"
-    "  timeout            等待结果超时，已启动的操作可能仍在进行\n";
+    "  timeout            等待结果超时，已启动的操作可能仍在进行\n"
+    "\n"
+    "按动作查看示例或官方参考链接  android-cli help intent ACTION\n";
 
 static const char battery[] =
     "电池状态\n"
@@ -188,15 +261,22 @@ static const struct {
     {"intent", intent},
     {"battery", battery},
     {"document", document},
-    {"SENDTO", sms},
-    {"DIAL", phone},
-    {"SEND", wechat},
-    {"READ_SMS", sms},
-    {"SEND_SMS", sms},
-    {"CALL_PHONE", phone},
-    {"POST_NOTIFICATIONS", permission},
-    {"INTERNET", permission},
-    {"ACCESS_NETWORK_STATE", permission},
-    {"FOREGROUND_SERVICE", permission},
-    {"FOREGROUND_SERVICE_SPECIAL_USE", permission},
+    {"android.intent.action.SENDTO", sms},
+    {"android.intent.action.DIAL", phone},
+    {"android.intent.action.SEND", wechat},
+    {"android.intent.action.VIEW", view},
+    {"android.intent.action.OPEN_DOCUMENT", open_document},
+    {"android.settings.APPLICATION_DETAILS_SETTINGS", app_settings},
+    {"android.permission.CAMERA", sensors},
+    {"android.permission.RECORD_AUDIO", sensors},
+    {"android.permission.ACCESS_COARSE_LOCATION", sensors},
+    {"android.permission.ACCESS_FINE_LOCATION", sensors},
+    {"android.permission.READ_SMS", sms},
+    {"android.permission.SEND_SMS", sms},
+    {"android.permission.CALL_PHONE", phone},
+    {"android.permission.POST_NOTIFICATIONS", permission},
+    {"android.permission.INTERNET", permission},
+    {"android.permission.ACCESS_NETWORK_STATE", permission},
+    {"android.permission.FOREGROUND_SERVICE", permission},
+    {"android.permission.FOREGROUND_SERVICE_SPECIAL_USE", permission},
 };

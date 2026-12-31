@@ -53,8 +53,14 @@ android-cli help sms
 android-cli help phone
 android-cli help wechat
 android-cli help permission READ_SMS
+android-cli help permission CAMERA
 android-cli help intent android.intent.action.SEND
+android-cli help intent VIEW
+android-cli help intent OPEN_DOCUMENT
+android-cli help intent APPLICATION_DETAILS_SETTINGS
 ```
+
+The examples cover common cases. Other permission names and Intent actions use the same parameterized commands. Run `android-cli help permission NAME` or `android-cli help intent ACTION` for the general syntax and Android Developers and AOSP references when a name has no dedicated example.
 
 ```sh
 android-cli permission catalog

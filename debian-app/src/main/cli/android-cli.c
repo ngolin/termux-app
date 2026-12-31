@@ -16,25 +16,44 @@ static bool help_flag(const char *arg) {
     return !strcmp(arg, "--help") || !strcmp(arg, "-h");
 }
 
+static bool starts_with(const char *text, const char *prefix) {
+    return strncmp(text, prefix, strlen(prefix)) == 0;
+}
+
 static int show_help(int count, char **topics) {
     if (count == 0) {
         fputs(overview, stdout);
         return 0;
     }
-    const char *topic = topics[count - 1];
-    // Allow both "help sms" and "help intent android.intent.action.SENDTO".
-    if (count > 2 || (count == 2 && strcmp(topics[0], "intent") && strcmp(topics[0], "permission"))) {
+    bool permissions = !strcmp(topics[0], "permission");
+    bool intents = !strcmp(topics[0], "intent");
+    if (count > 2 || (count == 2 && !intents && !permissions)) {
         errx(2, "use android-cli help [TOPIC]");
     }
-    const char *action_prefix = "android.intent.action.";
-    const char *permission_prefix = "android.permission.";
-    if (!strncmp(topic, action_prefix, strlen(action_prefix))) topic += strlen(action_prefix);
-    if (!strncmp(topic, permission_prefix, strlen(permission_prefix))) topic += strlen(permission_prefix);
+    const char *topic = topics[count - 1];
+    if (!*topic) errx(2, "empty help topic");
+    if (!permissions && starts_with(topic, "ACTION_")) topic += strlen("ACTION_");
     for (size_t i = 0; i < sizeof(help_topics) / sizeof(help_topics[0]); ++i) {
-        if (!strcmp(help_topics[i].name, topic)) {
-            fputs(help_topics[i].text, stdout);
+        const char *name = help_topics[i].name;
+        const char *suffix = strrchr(name, '.');
+        if (count == 2) {
+            bool is_permission = starts_with(name, "android.permission.");
+            if (!suffix || permissions != is_permission) continue;
+        }
+        if (!strcmp(name, topic) || (suffix && !strcmp(suffix + 1, topic))) {
+            const char *text = help_topics[i].text;
+            fputs(text, stdout);
             return 0;
         }
+    }
+    if (count == 1) {
+        permissions = starts_with(topic, "android.permission.");
+        intents = starts_with(topic, "android.intent.action.") || starts_with(topic, "android.settings.");
+    }
+    if (permissions || intents) {
+        puts("此名称没有内置示例。请按以下通用格式使用，并查阅对应定义。");
+        fputs(permissions ? permission_reference : intent_reference, stdout);
+        return 0;
     }
     errx(2, "unknown help topic: %s (see android-cli help)", topic);
 }
