@@ -21,3 +21,22 @@ dpkg --print-architecture
 getconf GNU_LIBC_VERSION
 apt-get update
 ```
+
+## Background services
+
+Install the supervisor and any daemons you want inside Debian.
+
+```sh
+apt update
+apt install --no-install-recommends runit openssh-server cron
+```
+
+Open **Services** from the terminal toolbar, enable the desired services and tap **Start supervisor**. Enabling adds a persistent link under `/etc/debian-shell/service`. While runit is active, use the app or `sv status ssh`, `sv stop ssh`, or `sv restart ssh` in Bash. A service stopped with `sv stop` starts again with the next supervisor. **Disable and stop** removes it from the next startup. A failed daemon restarts while runit is supervising it.
+
+Android keeps the supervisor in a foreground service with a notification. Leaving the terminal, closing its shell or removing the app's task leaves the supervisor running while Android keeps the app process alive. **Stop supervisor** stops the daemons and disables automatic startup on the next app launch. If Android kills or force-stops the app, the daemons stop. Opening the app again starts the supervisor when its saved setting is enabled.
+
+The SSH adapter listens on `127.0.0.1:22222` and accepts public keys from `/root/.ssh/authorized_keys`. To connect from another machine, use an existing SSH jump host on the device or another explicit forwarding setup. The cron adapter runs the root user's normal crontab with `cron -f`. It pre-creates cron's reboot marker for the PRoot filesystem, so `@reboot` jobs are skipped. Scheduled jobs can redirect stdout and stderr to a file. Cron only runs while the supervisor and Android process are alive.
+
+The app discovers executable `run` scripts under `/etc/debian-shell/sv/<name>`, its SSH and cron adapters, and Debian package definitions under `/etc/sv` and `/usr/share/runit/sv`, in that order. Put custom definitions in `/etc/debian-shell/sv` before enabling them and run your program in the foreground using `exec`. To replace a selected definition with a custom one, disable it and enable it again. Debian's package-owned service directory remains separate from the app's enabled list.
+
+Use **View logs** for the latest service output. The SSH and cron adapters send their console output through `svlogd` to `/var/log/debian-shell/<name>/current`. Custom services can use their own executable `log/run` and point it to the same location, or inherit the supervisor's console.

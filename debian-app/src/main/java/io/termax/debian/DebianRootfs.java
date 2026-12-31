@@ -49,7 +49,7 @@ final class DebianRootfs {
         this.resolver = resolver;
     }
 
-    static DebianRootfs prepare(Context context) throws IOException, ErrnoException {
+    static synchronized DebianRootfs prepare(Context context) throws IOException, ErrnoException {
         File files = context.getFilesDir().getCanonicalFile();
         File root = new File(files, RELEASE);
         if (!new File(root, READY).isFile()) {
@@ -83,9 +83,30 @@ final class DebianRootfs {
     }
 
     TerminalSession openShell(TerminalSessionClient client) {
-        File proot = new File(nativeDirectory, "libproot.so");
+        List<String> arguments = command("/bin/bash", "--login", "-i");
+        return new TerminalSession(arguments.get(0), root.getPath(), arguments.toArray(new String[0]),
+            hostEnvironment(), 10_000, client);
+    }
+
+    Path path(String guestPath) {
+        return root.toPath().resolve(guestPath.substring(1));
+    }
+
+    ProcessBuilder process(String... guestCommand) {
+        ProcessBuilder builder = new ProcessBuilder(command(guestCommand));
+        builder.directory(root);
+        builder.environment().clear();
+        for (String entry : hostEnvironment()) {
+            int equals = entry.indexOf('=');
+            builder.environment().put(entry.substring(0, equals), entry.substring(equals + 1));
+        }
+        return builder;
+    }
+
+    private List<String> command(String... guestCommand) {
         List<String> arguments = new ArrayList<>(Arrays.asList(
-            proot.getPath(), "--kill-on-exit", "--link2symlink", "-0", "-r", root.getPath(),
+            new File(nativeDirectory, "libproot.so").getPath(),
+            "--kill-on-exit", "--link2symlink", "-0", "-r", root.getPath(),
             "-b", "/dev", "-b", "/proc", "-b", "/sys",
             "-b", new File(runtime, "shm").getPath() + ":/dev/shm", "-w", "/root"
         ));
@@ -96,16 +117,20 @@ final class DebianRootfs {
         arguments.addAll(Arrays.asList(
             "/usr/bin/env", "-i", "HOME=/root", "USER=root", "LOGNAME=root", "SHELL=/bin/bash",
             "TERM=xterm-256color", "COLORTERM=truecolor", "LANG=C.UTF-8", "TMPDIR=/tmp",
-            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "/bin/bash", "--login", "-i"
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "SVDIR=" + RunitServices.SERVICE_DIR
         ));
-        String[] hostEnvironment = {
+        arguments.addAll(Arrays.asList(guestCommand));
+        return arguments;
+    }
+
+    private String[] hostEnvironment() {
+        return new String[]{
             "PATH=/system/bin", "LD_LIBRARY_PATH=" + nativeDirectory.getPath(),
             "PROOT_LOADER=" + new File(nativeDirectory, "libproot-loader.so").getPath(),
             "PROOT_TMP_DIR=" + runtime.getPath(),
             "PROOT_L2S_DIR=" + new File(root, ".l2s").getPath()
         };
-        return new TerminalSession(proot.getPath(), root.getPath(), arguments.toArray(new String[0]),
-            hostEnvironment, 10_000, client);
     }
 
     private static File writeResolver(Context context, File runtime) throws IOException {

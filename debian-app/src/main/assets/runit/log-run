@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+service=${PWD%/*}
+directory=/var/log/debian-shell/${service##*/}
+mkdir -p "$directory"
+exec svlogd -tt "$directory"

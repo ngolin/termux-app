@@ -1,0 +1,8 @@
+#!/bin/sh
+exec 2>&1
+mkdir -p /run || exit 1
+# Avoid cron's boot-marker creation on the PRoot filesystem.
+if [ ! -e /run/crond.reboot ]; then
+    touch /run/crond.reboot || exit 1
+fi
+exec /usr/sbin/cron -f

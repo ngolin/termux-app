@@ -1,0 +1,13 @@
+AddressFamily inet
+ListenAddress 127.0.0.1
+Port 22222
+UsePAM no
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin prohibit-password
+AuthorizedKeysFile .ssh/authorized_keys
+PidFile /run/sshd-debian-shell.pid
+SetEnv SVDIR=/etc/debian-shell/service
+Subsystem sftp internal-sftp

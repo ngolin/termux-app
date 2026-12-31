@@ -1,0 +1,134 @@
+#!/bin/sh
+set -eu
+
+managed=/usr/local/share/debian-shell/runit
+custom=/etc/debian-shell/sv
+
+valid_name() {
+    case "$1" in
+        ''|[!a-zA-Z0-9]*|*[!a-zA-Z0-9_.-]*) return 1 ;;
+    esac
+}
+
+find_service() {
+    name=$1
+    if [ -x "$custom/$name/run" ]; then
+        printf '%s\n' "$custom/$name"
+        return
+    fi
+    case "$name" in
+        ssh)  [ -x /usr/sbin/sshd ] || return 1 ;;
+        cron) [ -x /usr/sbin/cron ] || return 1 ;;
+    esac
+    for dir in "$managed" /etc/sv /usr/share/runit/sv; do
+        [ -x "$dir/$name/run" ] || continue
+        if [ -f "$dir/$name/.meta/bin" ]; then
+            IFS= read -r executable < "$dir/$name/.meta/bin" || :
+            [ -n "$executable" ] && [ -x "$executable" ] || continue
+        fi
+        printf '%s\n' "$dir/$name"
+        return
+    done
+    return 1
+}
+
+read_process() {
+    case "$1" in ''|0|1|*[!0-9]*) return 1 ;; esac
+    [ -r "/proc/$1/stat" ] && IFS= read -r stat < "/proc/$1/stat" || return 1
+    fields=${stat##*) }
+    process_state=${fields%% *}
+    fields=${fields#* }
+    process_parent=${fields%% *}
+}
+
+supervise() {
+    runsvdir -P "$SVDIR" </dev/null &
+    manager=$!
+    while read_process "$manager" && [ "$process_state" != Z ]; do
+        # A child can become a zombie without its SIGCHLD waking runsv under PRoot.
+        # Ask only a runsv owned by this runsvdir to reap its own child.
+        for pidfile in "$SVDIR"/*/supervise/pid "$SVDIR"/*/log/supervise/pid; do
+            [ -s "$pidfile" ] || continue
+            pid=
+            IFS= read -r pid < "$pidfile" || :
+            if read_process "$pid" && [ "$process_state" = Z ]; then
+                runsv=$process_parent
+                if read_process "$runsv" && [ "$process_parent" = "$manager" ]; then
+                    kill -s CHLD "$runsv" 2>/dev/null || :
+                fi
+            fi
+        done
+        # The Android service owns the write end of stdin. An EOF also covers app death.
+        if IFS= read -r -t 4 unused; then
+            continue
+        elif [ "$?" -le 128 ]; then
+            kill -HUP "$manager" 2>/dev/null || :
+            wait "$manager" || :
+            return 0
+        fi
+    done
+    wait "$manager"
+}
+
+case "$1" in
+    supervise)
+        supervise
+        ;;
+    list)
+        for entry in "$custom"/* "$managed"/* /etc/sv/* /usr/share/runit/sv/* "$SVDIR"/*; do
+            name=${entry##*/}
+            valid_name "$name" && { [ -e "$entry" ] || [ -L "$entry" ]; } && printf '%s\n' "$name"
+        done | sort -u | while IFS= read -r name; do
+            if [ -L "$SVDIR/$name" ]; then
+                status=
+                if [ -x /usr/bin/sv ] && [ "$2" = running ]; then
+                    status=$(sv status "$name" 2>&1) || :
+                fi
+                printf '%s\t1\t%s\n' "$name" "$status"
+            elif find_service "$name" >/dev/null; then
+                printf '%s\t0\t\n' "$name"
+            fi
+        done
+        ;;
+    stop-all)
+        set -- "$SVDIR"/*
+        [ -e "$1" ] || [ -L "$1" ] || exit 0
+        exec sv -w 4 stop "$@"
+        ;;
+    enable|disable|start|stop|restart)
+        name=$2
+        valid_name "$name" || exit 2
+        case "$1" in
+            enable)
+                source=$(find_service "$name") || { echo "Service definition unavailable: $name"; exit 1; }
+                [ -L "$SVDIR/$name" ] && exit 0
+                rm -f "$source/down"
+                # A relative link works in both the guest and the app's private directory.
+                ln -sT "../../..$source" "$SVDIR/$name"
+                # A quick re-enable can reuse a runsv that has not seen the removal yet.
+                if [ "$3" = running ] && sv status "$name" >/dev/null 2>&1; then
+                    sv up "$name"
+                fi
+                ;;
+            disable)
+                [ -L "$SVDIR/$name" ] || exit 0
+                if [ "$3" = running ] && sv status "$name" >/dev/null 2>&1; then
+                    sv -w 4 stop "$name" || exit
+                fi
+                rm "$SVDIR/$name"
+                ;;
+            *)
+                [ -L "$SVDIR/$name" ] || { echo "Enable this service first."; exit 1; }
+                exec sv -w 4 "$1" "$name"
+                ;;
+        esac
+        ;;
+    logs)
+        name=$2
+        valid_name "$name" || exit 2
+        current=/var/log/debian-shell/$name/current
+        [ -f "$current" ] || exit 0
+        exec tail -c 16384 "$current"
+        ;;
+    *) exit 2 ;;
+esac

@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.media.AudioManager;
@@ -47,6 +48,12 @@ public final class DebianActivity extends Activity {
     private Button retry;
     private ToggleButton control;
     private Shell shell;
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        DebianRunitService.resumeIfEnabled(this);
+    }
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -117,7 +124,15 @@ public final class DebianActivity extends Activity {
         keys.setBackgroundColor(Color.rgb(24, 24, 24));
         keys.setGravity(Gravity.CENTER_VERTICAL);
         scrollingKeys.addView(keys);
-        content.addView(scrollingKeys, new LinearLayout.LayoutParams(-1, dp(48)));
+        LinearLayout toolbar = new LinearLayout(this);
+        toolbar.setBackgroundColor(Color.rgb(24, 24, 24));
+        toolbar.addView(scrollingKeys, new LinearLayout.LayoutParams(0, -1, 1));
+        Button services = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        styleKey(services);
+        services.setText(R.string.services_title);
+        services.setOnClickListener(view -> startActivity(new Intent(this, DebianServicesActivity.class)));
+        toolbar.addView(services, new LinearLayout.LayoutParams(dp(72), -1));
+        content.addView(toolbar, new LinearLayout.LayoutParams(-1, dp(48)));
         key(keys, "Esc", "Escape", () -> terminal.inputCodePoint(0, 27, false, false));
         control = new ToggleButton(this, null, android.R.attr.borderlessButtonStyle);
         control.setTextOn("Ctrl");
