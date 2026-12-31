@@ -25,7 +25,8 @@ static int show_help(int count, char **topics) {
         fputs(overview, stdout);
         return 0;
     }
-    if (count == 2 && !strcmp(topics[0], "app") && !strcmp(topics[1], "info")) {
+    if (count == 2 && ((!strcmp(topics[0], "app") && !strcmp(topics[1], "info")) ||
+                       (!strcmp(topics[0], "storage") && (!strcmp(topics[1], "list") || !strcmp(topics[1], "info"))))) {
         count = 1;
     }
     bool permissions = !strcmp(topics[0], "permission");
@@ -135,7 +136,7 @@ int main(int argc, char **argv) {
         return show_help(argc - 2, argv + 2);
     }
     if (argc == 3 && help_flag(argv[2])) return show_help(1, argv + 1);
-    if (argc == 4 && !strcmp(argv[1], "app") && help_flag(argv[3])) return show_help(2, argv + 1);
+    if (argc == 4 && (!strcmp(argv[1], "app") || !strcmp(argv[1], "storage")) && help_flag(argv[3])) return show_help(2, argv + 1);
 
     char request[REQUEST_LIMIT];
     size_t size = encode_request(request, argc, argv);

@@ -77,9 +77,11 @@ android-cli intent start --action android.intent.action.OPEN_DOCUMENT --mime tex
   --category android.intent.category.OPENABLE --for-result --timeout 120
 ```
 
-On Android 11 or later, use `android-cli help storage` to review [all files access](https://developer.android.com/training/data-storage/manage-all-files). To share the current Android user's primary volume, run `android-cli permission request MANAGE_EXTERNAL_STORAGE --timeout 120`, enable access in Settings and return. Check the switch with `android-cli permission check MANAGE_EXTERNAL_STORAGE`. Restart affected terminals, agents and service supervisors after changing access.
+On Android 11 or later, query the current user's volumes with `android-cli storage list`. Use `android-cli storage info /sdcard` or pass an Android volume path such as `/storage/1234-5678`. The latter command matches the volume containing a path without testing whether a particular file exists. The response reports the app's current [all files access](https://developer.android.com/training/data-storage/manage-all-files), mount state and access to each volume root. Detached media may have a null path. Android can deny directory listing on `/storage` itself.
 
-When granted and mounted read/write, new PRoot sessions expose the same files at `/sdcard` and the original Android volume path, and set `EXTERNAL_STORAGE=/sdcard`. All local processes, including SSH sessions, can change or delete shared files. Other apps' private data stays protected. Prefer the system document picker for individual files.
+For photos, downloads and documents, try direct file access first. If needed, run `android-cli permission request MANAGE_EXTERNAL_STORAGE --timeout 120` in the foreground, enable access in Settings and return. Restart affected terminals, agents and service supervisors after a permission change and retry the path before using a picker.
+
+With permission, PRoot binds Android's app-visible `/storage` at the same path. Android manages hotplug underneath it, so rerun `storage list` after connecting a card or USB drive. The primary volume also gets the `/sdcard` alias and `EXTERNAL_STORAGE=/sdcard` when present at launch. All local processes, including SSH sessions, can modify or delete writable shared files. Other apps' private data remains protected.
 
 Open the terminal on the phone before requesting a permission or launching an Android activity. Android shows its own permission prompt or app settings. The catalog reports the platform permissions visible to the app, and the request command accepts runtime permissions declared by Debian Shell. `sms list` requires `READ_SMS`, which Android restricts by install source as well as user consent. `sms compose` and `phone dial` open the system messaging or dialing UI.
 
@@ -99,6 +101,6 @@ Android permissions apply to Debian Shell's app UID. All processes using the bri
 
 ### Agent discovery
 
-When preparing a new or existing Debian home, the app seeds `~/.agents/skills/android-cli/SKILL.md`. Pi, Codex, CodeBuddy and Doubao CLI can discover it from any working directory. Claude Code uses a relative symlink at `~/.claude/skills/android-cli` to the same directory. Existing skill files and Claude entries are preserved. No project files are changed.
+When preparing a new or existing Debian home, the app seeds `~/.agents/skills/android-cli/SKILL.md`. Pi, Codex, CodeBuddy and Doubao CLI can discover it from any working directory. Claude Code uses a relative symlink at `~/.claude/skills/android-cli` to the same directory. Upgrades replace only exact copies of the two previous bundled skills. User edits and existing Claude entries are preserved. No project files are changed.
 
 Start a new agent session after upgrading. The agent must use this Debian home and enable personal skills. For hosts without skill discovery, include this hint in the agent's startup instructions: “For operations on this Android phone, run `android-cli help` in Debian Shell.” Discovery does not grant permissions or guarantee tool selection.

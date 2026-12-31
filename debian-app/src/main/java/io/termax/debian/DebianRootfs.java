@@ -16,6 +16,7 @@ import org.tukaani.xz.XZInputStream;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -30,7 +31,10 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Arrays;
 import java.util.List;
 import java.util.zip.ZipEntry;
@@ -96,11 +100,13 @@ final class DebianRootfs {
         try {
             Path directory = ensureDirectories(home, ".agents", "skills", "android-cli");
             Path skill = directory.resolve("SKILL.md");
-            if (!Files.exists(skill, LinkOption.NOFOLLOW_LINKS)) {
+            boolean update = isLegacySkill(skill);
+            if (update || Files.notExists(skill, LinkOption.NOFOLLOW_LINKS)) {
                 Path temp = Files.createTempFile(directory, ".skill-", ".tmp");
                 try (InputStream input = assets.open("skills/android-cli/SKILL.md")) {
                     Files.copy(input, temp, StandardCopyOption.REPLACE_EXISTING);
-                    Files.move(temp, skill);
+                    if (update) Files.move(temp, skill, StandardCopyOption.ATOMIC_MOVE);
+                    else Files.move(temp, skill);
                 } finally {
                     Files.deleteIfExists(temp);
                 }
@@ -115,6 +121,24 @@ final class DebianRootfs {
             }
         } catch (IOException failure) {
             Log.w("DebianShell", "Could not set up android-cli skill", failure);
+        }
+    }
+
+    // Upgrade only the two unmodified bundled skills. Preserve user edits and links.
+    private static boolean isLegacySkill(Path skill) throws IOException {
+        if (!Files.isRegularFile(skill, LinkOption.NOFOLLOW_LINKS)) return false;
+        long size = Files.size(skill);
+        if (size != 1210 && size != 1427) return false;
+        try (DataInputStream input = new DataInputStream(Files.newInputStream(skill, LinkOption.NOFOLLOW_LINKS))) {
+            byte[] bytes = new byte[(int) size];
+            input.readFully(bytes);
+            if (input.read() != -1) return false;
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
+            String hash = Base64.getEncoder().encodeToString(digest);
+            return hash.equals("9t7drmci+DirDvd6YWahB7H7gxtb0tu2tGN53ANy/qc=") // e186fea1
+                || hash.equals("NnekQJM7mmmhdDLWkU5EcvXbSO0CrnIVu004YXDWVlY="); // 106081f1
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new AssertionError(impossible);
         }
     }
 
@@ -158,11 +182,7 @@ final class DebianRootfs {
             "-b", new File(nativeDirectory, "libandroid-cli.so").getPath() + ":/usr/local/bin/android-cli!",
             "-b", new File(runtime, "shm").getPath() + ":/dev/shm", "-w", "/root"
         ));
-        // Recheck on every launch. An existing PRoot process keeps its original bind table.
-        String shared = SharedStorage.writablePath();
-        if (shared != null) {
-            arguments.addAll(Arrays.asList("-b", shared + ":/sdcard!", "-b", shared + ":" + shared + "!"));
-        }
+        boolean hasPrimaryStorage = SharedStorage.bind(arguments);
         if (resolver != null) {
             arguments.add("-b");
             arguments.add(resolver.getPath() + ":/etc/resolv.conf");
@@ -173,7 +193,7 @@ final class DebianRootfs {
             "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
             "SVDIR=" + RunitServices.SERVICE_DIR
         ));
-        if (shared != null) arguments.add("EXTERNAL_STORAGE=/sdcard");
+        if (hasPrimaryStorage) arguments.add("EXTERNAL_STORAGE=/sdcard");
         arguments.addAll(Arrays.asList(guestCommand));
         return arguments;
     }

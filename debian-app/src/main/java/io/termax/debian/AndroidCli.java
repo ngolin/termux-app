@@ -153,6 +153,12 @@ final class AndroidCli {
             case "app info":
                 if (arguments.size() > 1) throw new IllegalArgumentException("Use android-cli app info [PACKAGE].");
                 return appInfo(arguments.isEmpty() ? context.getPackageName() : arguments.get(0));
+            case "storage list":
+                exact(arguments, 0);
+                return storage(null);
+            case "storage info":
+                exact(arguments, 1);
+                return storage(arguments.get(0));
             case "permission catalog":
                 exact(arguments, 0);
                 return permissionCatalog();
@@ -315,6 +321,27 @@ final class AndroidCli {
             .put("protection", info == null ? JSONObject.NULL : info.getProtection())
             .put("protection_flags", info == null ? JSONObject.NULL : info.getProtectionFlags())
             .put("hard_restricted", info != null && (info.flags & PermissionInfo.FLAG_HARD_RESTRICTED) != 0);
+    }
+
+    private JSONObject storage(String path) {
+        if (!SharedStorage.supported()) return response("unsupported");
+        // Match a volume by prefix only. Never stat a caller-supplied path outside PRoot.
+        if (path != null && (!path.startsWith("/") || (path + "/").contains("/../"))) {
+            throw new IllegalArgumentException("Use an absolute storage path without '..'.");
+        }
+        JSONArray volumes = new JSONArray();
+        for (SharedStorage.Volume volume : SharedStorage.volumes(context)) {
+            if (path != null && !volume.matches(path)) continue;
+            JSONObject row = response(null, "name", volume.name,
+                "path", volume.path == null ? JSONObject.NULL : volume.path,
+                "uuid", volume.uuid == null ? JSONObject.NULL : volume.uuid,
+                "primary", volume.primary, "removable", volume.removable, "emulated", volume.emulated,
+                "state", volume.state, "readable", volume.readable, "writable", volume.writable);
+            if (path != null) return response("ok", "granted", SharedStorage.granted(), "volume", row);
+            volumes.put(row);
+        }
+        if (path != null) return response("not_found");
+        return response("ok", "granted", SharedStorage.granted(), "volumes", volumes);
     }
 
     private JSONObject smsList(int limit) throws JSONException {

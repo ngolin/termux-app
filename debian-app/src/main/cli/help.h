@@ -6,6 +6,7 @@ static const char overview[] =
     "\n"
     "通用调用 · 下方示例只是常用场景\n"
     "  所有权限名都可传给 permission check NAME 和 permission request NAME。\n"
+    "  手机文件优先直接读写，缺权限时申请，授权后重试仍失败再考虑选择器。详见 help storage。\n"
     "  先查 declared、runtime 和 granted。普通权限按需申请，所有文件访问需在设置中开启。\n"
     "  intent start 和 intent broadcast 接受完整的系统或第三方 action 名称。\n"
     "  能否执行取决于 Android 权限、目标组件和桥接支持的参数。\n"
@@ -15,7 +16,7 @@ static const char overview[] =
     "\n"
     "常用场景（在手机上打开 Debian Shell 后执行）\n"
     "  android-cli help app          查询 Debian Shell 或其他可见应用的 APK 版本\n"
-    "  android-cli help storage      手机相册、下载目录和共享存储读写权限\n"
+    "  android-cli help storage      发现手机存储、SD 卡和 USB 盘，查询读写权限\n"
     "  android-cli help sms          填写短信、确认发送、读取短信\n"
     "  android-cli help phone        打开拨号界面并确认呼叫\n"
     "  android-cli help wechat       将文本分享给微信好友或群聊\n"
@@ -27,6 +28,7 @@ static const char overview[] =
     "  android-cli help intent APPLICATION_DETAILS_SETTINGS  应用设置\n"
     "\n"
     "命令\n"
+    "  storage list | storage info PATH\n"
     "  app info [PACKAGE]\n"
     "  permission catalog | list | settings\n"
     "  permission check NAME\n"
@@ -170,13 +172,25 @@ static const char app_settings[] =
 
 static const char storage[] =
     "手机共享存储 · Android 11 及以上\n"
+    "  android-cli storage list                   列出当前用户的存储卷\n"
+    "  android-cli storage info /sdcard           查看主卷\n"
+    "  android-cli storage info /storage/1234-5678  用实际卷路径或其子路径查询\n"
+    "list 返回 volumes，info 返回 volume。按路径匹配卷，不检查指定文件是否存在。\n"
+    "path 为 Android 原路径，未挂载时可能为 null。primary 主卷，removable 可移除，\n"
+    "emulated 模拟存储。state 为 mounted 或 mounted_ro 时卷已挂载。\n"
+    "granted 表示所有文件访问授权。readable/writable 是应用当前对卷根的读写检查，\n"
+    "具体文件仍受系统限制。卷不存在返回 not_found。不要依赖 ls /storage 枚举。\n"
+    "SD 卡和 USB 盘按 Android 原路径访问。插拔后重新执行 storage list 获取最新路径。\n"
     "  android-cli permission check MANAGE_EXTERNAL_STORAGE\n"
     "  android-cli permission request MANAGE_EXTERNAL_STORAGE --timeout 120\n"
     "这是特殊访问权限。仅在用户同意后从前台申请，在系统设置中手动开启并返回。\n"
-    "开启后重新启动本机 Agent、终端或后台服务。新会话中 EXTERNAL_STORAGE=/sdcard。\n"
-    "  ls /sdcard/DCIM /sdcard/Pictures /sdcard/Download\n"
+    "更改授权后重启本机 Agent、终端和后台服务。主卷别名为 /sdcard。\n"
+    "  相册和截图  /sdcard/DCIM/Camera、/sdcard/Pictures/Screenshots、/sdcard/DCIM/Screenshots\n"
+    "  下载  /sdcard/Download    文档  /sdcard/Documents，也检查下载目录\n"
+    "  ls -lt /sdcard/Download /sdcard/Documents\n"
     "读写直接影响手机文件，所有本机 Agent、脚本和服务共享权限。其他应用私有目录仍受限。\n"
-    "只需单个文件时优先用 android-cli help intent OPEN_DOCUMENT。\n";
+    "即使只有一个文件也先直接读写。缺权限时申请，授权后重试原路径。\n"
+    "已有权限仍无法直接访问时，再尝试 android-cli help intent OPEN_DOCUMENT。\n";
 
 static const char permission[] =
     "权限 · Android 授权给 Debian Shell\n"
