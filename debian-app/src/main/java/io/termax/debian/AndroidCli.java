@@ -27,6 +27,7 @@ import android.util.Log;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.json.JSONTokener;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -195,31 +196,27 @@ final class AndroidCli {
                 }
                 return smsList(limit);
             }
-            case "intent start": {
-                Options options = new Options(arguments, "--action", "--data", "--mime", "--category",
-                    "--component", "--package", "--extras", "--for-result", "--timeout");
-                return interact(new Interaction(options.has("--for-result") ? "result" : "start",
-                    null, buildIntent(options)), options.timeout());
-            }
+            case "intent send":
+                exact(arguments, 1);
+                return sendIntent(parseIntentRequest(arguments.get(0)));
+            case "intent start":
             case "intent broadcast": {
+                boolean activity = verb.equals("start");
                 Options options = new Options(arguments, "--action", "--data", "--mime", "--category",
-                    "--component", "--package", "--extras", "--ordered", "--timeout");
-                Intent intent = buildIntent(options);
-                if (intent.getComponent() == null && intent.getPackage() == null) {
-                    throw new IllegalArgumentException("Specify --package or --component for a broadcast.");
-                }
-                if (!options.has("--ordered")) {
-                    context.sendBroadcast(intent);
-                    return response("submitted");
-                }
-                CompletableFuture<JSONObject> result = new CompletableFuture<>();
-                context.sendOrderedBroadcast(intent, null, new BroadcastReceiver() {
-                    @Override public void onReceive(Context context, Intent intent) {
-                        result.complete(response("ok", "kind", "ordered_broadcast", "result_code", getResultCode(),
-                            "data", getResultData(), "extras", describe(getResultExtras(false))));
-                    }
-                }, MAIN, Activity.RESULT_CANCELED, null, null);
-                return await(result, options.timeout());
+                    "--component", "--package", "--extras", activity ? "--for-result" : "--ordered", "--timeout");
+                String mode = activity
+                    ? (options.has("--for-result") ? "activity_result" : "activity")
+                    : (options.has("--ordered") ? "ordered_broadcast" : "broadcast");
+                return sendIntent(new JSONObject()
+                    .put("mode", mode)
+                    .put("action", options.required("--action"))
+                    .put("data", options.one("--data", null))
+                    .put("mime", options.one("--mime", null))
+                    .put("component", options.one("--component", null))
+                    .put("package", options.one("--package", null))
+                    .put("categories", new JSONArray(options.values("--category")))
+                    .put("extras", new JSONObject(options.one("--extras", "{}")))
+                    .put("timeout", options.timeout()));
             }
             case "intent listen": {
                 Options options = new Options(arguments, "--action", "--timeout");
@@ -310,16 +307,82 @@ final class AndroidCli {
         return response("ok", "messages", messages);
     }
 
-    private Intent buildIntent(Options options) throws JSONException {
-        String action = options.required("--action");
-        if (!action.matches("[A-Za-z0-9_.-]+")) throw new IllegalArgumentException("Invalid intent action.");
+    private static JSONObject parseIntentRequest(String input) throws JSONException {
+        JSONTokener parser = new JSONTokener(input);
+        Object value = parser.nextValue();
+        if (!(value instanceof JSONObject) || parser.nextClean() != 0) {
+            throw new IllegalArgumentException("Expected one JSON intent object.");
+        }
+        JSONObject request = (JSONObject) value;
+        for (java.util.Iterator<String> keys = request.keys(); keys.hasNext(); ) {
+            String key = keys.next();
+            switch (key) {
+                case "mode": case "action": case "data": case "mime":
+                case "component": case "package": case "categories": case "extras": case "timeout":
+                    break;
+                default:
+                    throw new IllegalArgumentException("Unknown intent field " + key + ".");
+            }
+        }
+        return request;
+    }
+
+    private JSONObject sendIntent(JSONObject request) throws Exception {
+        String mode = intentString(request, "mode");
+        if (mode == null) throw new IllegalArgumentException("Specify an intent mode.");
+        Object seconds = request.opt("timeout");
+        int timeout = 60;
+        if (seconds != null) {
+            if (!(seconds instanceof Integer)) throw new IllegalArgumentException("timeout must be an integer.");
+            timeout = bounded(seconds.toString(), 1, 180);
+        }
+        Intent intent = buildIntent(request);
+        switch (mode) {
+            case "activity":
+            case "activity_result":
+                return interact(new Interaction(mode.equals("activity_result") ? "result" : "start", null, intent), timeout);
+            case "broadcast":
+            case "ordered_broadcast":
+                if (intent.getComponent() == null && intent.getPackage() == null) {
+                    throw new IllegalArgumentException("Specify a package or component for a broadcast.");
+                }
+                if (mode.equals("broadcast")) {
+                    context.sendBroadcast(intent);
+                    return response("submitted");
+                }
+                CompletableFuture<JSONObject> result = new CompletableFuture<>();
+                context.sendOrderedBroadcast(intent, null, new BroadcastReceiver() {
+                    @Override public void onReceive(Context context, Intent intent) {
+                        result.complete(response("ok", "kind", "ordered_broadcast", "result_code", getResultCode(),
+                            "data", getResultData(), "extras", describe(getResultExtras(false))));
+                    }
+                }, MAIN, Activity.RESULT_CANCELED, null, null);
+                return await(result, timeout);
+            default:
+                throw new IllegalArgumentException("Unknown intent mode.");
+        }
+    }
+
+    private static String intentString(JSONObject request, String key) {
+        Object value = request.opt(key);
+        if (value == null) return null;
+        if (!(value instanceof String) || ((String) value).isEmpty()) {
+            throw new IllegalArgumentException(key + " must be a nonempty string.");
+        }
+        return (String) value;
+    }
+
+    private Intent buildIntent(JSONObject request) throws JSONException {
+        String action = intentString(request, "action");
+        String component = intentString(request, "component");
+        if (action == null && component == null) throw new IllegalArgumentException("Specify an action or component.");
+        if (action != null && !action.matches("[A-Za-z0-9_.-]+")) throw new IllegalArgumentException("Invalid intent action.");
         Intent intent = new Intent(action);
-        String component = options.one("--component", null);
-        String target = options.one("--package", null);
+        String target = intentString(request, "package");
         if (component != null) {
-            if (target != null) throw new IllegalArgumentException("Choose either --component or --package.");
+            if (target != null) throw new IllegalArgumentException("Choose either component or package.");
             ComponentName name = ComponentName.unflattenFromString(component);
-            if (name == null) throw new IllegalArgumentException("Expected PACKAGE/CLASS.");
+            if (name == null || name.getPackageName().isEmpty()) throw new IllegalArgumentException("Expected PACKAGE/CLASS.");
             target = name.getPackageName();
             intent.setComponent(name);
         } else if (target != null) {
@@ -328,16 +391,26 @@ final class AndroidCli {
         if (context.getPackageName().equals(target) || "android".equals(target)) {
             throw new IllegalArgumentException("The bridge targets external app components.");
         }
-        String data = options.one("--data", null);
+        String data = intentString(request, "data");
         Uri uri = data == null ? null : Uri.parse(data);
         if (uri != null && (uri.getScheme() == null || "file".equalsIgnoreCase(uri.getScheme())
             || "intent".equalsIgnoreCase(uri.getScheme()) || "content".equalsIgnoreCase(uri.getScheme()))) {
             throw new IllegalArgumentException("This URI scheme is unavailable for outgoing intents.");
         }
-        intent.setDataAndType(uri, options.one("--mime", null));
-        for (String category : options.values("--category")) intent.addCategory(category);
+        intent.setDataAndType(uri, intentString(request, "mime"));
+        if (request.has("categories")) {
+            JSONArray categories = request.getJSONArray("categories");
+            for (int i = 0; i < categories.length(); i++) {
+                Object category = categories.get(i);
+                if (!(category instanceof String) || ((String) category).isEmpty()) {
+                    throw new IllegalArgumentException("Categories must be nonempty strings.");
+                }
+                intent.addCategory((String) category);
+            }
+        }
 
-        JSONObject extras = new JSONObject(options.one("--extras", "{}"));
+        if (!request.has("extras")) return intent;
+        JSONObject extras = request.getJSONObject("extras");
         for (java.util.Iterator<String> keys = extras.keys(); keys.hasNext(); ) {
             String key = keys.next();
             Object value = extras.get(key);

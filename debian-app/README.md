@@ -59,6 +59,16 @@ android-cli intent start --action android.intent.action.OPEN_DOCUMENT --mime tex
 
 Open the terminal on the phone before requesting a permission or launching an Android activity. Android shows its own permission prompt or app settings. The catalog reports the platform permissions visible to the app, and the request command accepts runtime permissions declared by Debian Shell. `sms list` requires `READ_SMS`, which Android restricts by install source as well as user consent. `sms compose` and `phone dial` open the system messaging or dialing UI.
 
-`intent start` can target an action, package, or component. `--for-result` returns Android's result code and supported data fields. If the document picker returns a readable URI, the bridge captures up to 1 MiB while Android's temporary grant is active. Use the returned `document_id` with `android-cli document read ID` to read the snapshot as Base64. Up to eight snapshots are kept in memory for the current app process. `intent broadcast` requires a package or component. Ordered broadcasts return result data when the receiver provides it. `intent listen` waits for one supported battery or power event. See `android-cli --help` for options.
+`intent send` accepts one JSON object. Pass it as an argument or use `--stdin` to pass it from a file or pipe. For example, an agent can open the system dialer with this request.
+
+```sh
+android-cli --stdin intent send <<'JSON'
+{"mode":"activity","action":"android.intent.action.DIAL","data":"tel:+12025550123"}
+JSON
+```
+
+Set `mode` to `activity`, `activity_result`, `broadcast`, or `ordered_broadcast`. Supply an `action` or an explicit `component` in `PACKAGE/CLASS` form. Optional fields include `data` (URI), `mime`, `categories` (string array), `extras` (object with string, boolean, or numeric values), `package` (an alternative to `component`), and `timeout` (1 to 180 seconds, default 60). Broadcasts require a package or component. Android applies its existing component and permission checks. Outgoing URI schemes `file`, `content`, and `intent` are unavailable.
+
+The `activity_result` and `ordered_broadcast` modes return Android's result code and supported data fields when the target provides them. If the document picker returns a readable URI, the bridge captures up to 1 MiB while Android's temporary grant is active. Use the returned `document_id` with `android-cli document read ID` to read the snapshot as Base64. Up to eight snapshots are kept in memory for the current app process. The `intent start` and `intent broadcast` flag forms use the same bridge. `intent listen` waits for one supported battery or power event.
 
 Android permissions apply to Debian Shell's app UID. All processes using the bridge in that UID share these permissions. The request dispatcher is the point where a future agent policy can enforce per-agent rules once there are verifiable agent identities.

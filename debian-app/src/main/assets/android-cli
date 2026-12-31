@@ -5,7 +5,9 @@ use Socket qw(AF_UNIX SOCK_STREAM sockaddr_un SHUT_WR);
 
 if (!@ARGV || $ARGV[0] eq '--help' || $ARGV[0] eq 'help') {
     print <<'HELP';
-Usage: android-cli COMMAND [OPTIONS]
+Usage: android-cli [--stdin] COMMAND [OPTIONS]
+
+  --stdin appends standard input as the final argument
 
   permission catalog
   permission list
@@ -16,6 +18,9 @@ Usage: android-cli COMMAND [OPTIONS]
   sms list [--limit N]
   sms compose NUMBER [MESSAGE]
   phone dial NUMBER
+  intent send JSON
+      mode: activity, activity_result, broadcast, ordered_broadcast
+      fields: action, component, package, data, mime, categories, extras, timeout
   intent start --action ACTION [--data URI] [--mime TYPE] [--category CATEGORY]
       [--package PACKAGE | --component PACKAGE/CLASS] [--extras JSON]
       [--for-result] [--timeout SECONDS]
@@ -27,12 +32,28 @@ HELP
     exit 0;
 }
 
+my $limit = 16 * 1024;
+my $from_stdin = $ARGV[0] eq '--stdin';
+shift @ARGV if $from_stdin;
+my $request = join("\0", '1', @ARGV, '');
+if ($from_stdin) {
+    while (1) {
+        my $count = sysread(STDIN, my $chunk, 4096);
+        defined($count) or die "android-cli: read: $!\n";
+        last if $count == 0;
+        index($chunk, "\0") < 0 or die "android-cli: stdin contains a NUL byte\n";
+        $request .= $chunk;
+        length($request) < $limit or die "android-cli: request exceeds 16 KiB\n";
+    }
+    $request .= "\0";
+}
+length($request) <= $limit or die "android-cli: request exceeds 16 KiB\n";
+
 socket(my $socket, AF_UNIX, SOCK_STREAM, 0) or die "android-cli: socket: $!\n";
 connect($socket, sockaddr_un('/run/debian-shell/android-cli.sock'))
     or die "android-cli: Android bridge unavailable. Open Debian Shell. ($!)\n";
 binmode($socket);
 binmode(STDOUT);
-my $request = join("\0", '1', @ARGV, '');
 my $offset = 0;
 while ($offset < length($request)) {
     my $written = syswrite($socket, $request, length($request) - $offset, $offset);
