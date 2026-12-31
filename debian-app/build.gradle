@@ -13,6 +13,24 @@ def prepareDebianPayload = tasks.register('prepareDebianPayload', Exec) {
     argumentProviders.add({ [ndkDirectory.get().asFile.absolutePath] } as CommandLineArgumentProvider)
 }
 
+def cliLibs = layout.buildDirectory.dir('generated/androidCli')
+def buildAndroidCli = tasks.register('buildAndroidCli', Exec) {
+    def compiler = androidComponents.sdkComponents.ndkDirectory.map {
+        it.file('toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang')
+    }
+    def executable = cliLibs.get().file('arm64-v8a/libandroid-cli.so').asFile
+    def source = file('src/main/cli/android-cli.c')
+    inputs.files(source, file('src/main/cli/help.h'))
+    inputs.property('ndkVersion', project.properties.ndkVersion)
+    outputs.file(executable)
+    doFirst {
+        executable.parentFile.mkdirs()
+        // PRoot runs the client inside Debian, where Android's dynamic linker is absent.
+        commandLine compiler.get().asFile, '-std=c11', '-Oz', '-Wall', '-Wextra', '-Werror',
+            '-static', '-s', '-Wl,-z,max-page-size=16384', source, '-o', executable
+    }
+}
+
 android {
     namespace 'io.termax.debian'
     compileSdkVersion project.properties.compileSdkVersion.toInteger()
@@ -22,8 +40,8 @@ android {
         applicationId 'io.termax.debian'
         minSdkVersion 28
         targetSdkVersion 36
-        versionCode 11
-        versionName '0.1.10'
+        versionCode 12
+        versionName '0.1.11'
 
         ndk {
             abiFilters 'arm64-v8a'
@@ -33,6 +51,7 @@ android {
     sourceSets.main {
         assets.srcDir payload.map { it.dir('assets') }
         jniLibs.srcDir payload.map { it.dir('jniLibs') }
+        jniLibs.srcDir cliLibs
     }
 
     buildTypes {
@@ -50,13 +69,12 @@ android {
     packagingOptions {
         jniLibs {
             useLegacyPackaging true
-            // The APK carries two executable ELF files in addition to JNI libraries.
-            keepDebugSymbols += ['**/libproot.so', '**/libproot-loader.so']
+            keepDebugSymbols += ['**/libproot.so', '**/libproot-loader.so', '**/libandroid-cli.so']
         }
     }
 
     // Only the Debian application needs these generated assets.
-    tasks.named('preBuild').configure { dependsOn prepareDebianPayload }
+    tasks.named('preBuild').configure { dependsOn prepareDebianPayload, buildAndroidCli }
 }
 
 dependencies {

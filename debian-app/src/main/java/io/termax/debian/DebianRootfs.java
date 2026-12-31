@@ -27,7 +27,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
@@ -76,33 +75,17 @@ final class DebianRootfs {
         Files.createDirectories(new File(root, ".l2s").toPath());
         Files.createDirectories(new File(runtime, "shm").toPath());
         try {
-            installAndroidCli(context, root.toPath());
-        } catch (IOException | ErrnoException failure) {
+            AndroidCli.start(context, root.toPath().resolve("run/debian-shell/android-cli.sock"));
+        } catch (IOException failure) {
             Log.w("DebianShell", "Android CLI unavailable", failure);
         }
         File nativeDirectory = new File(context.getApplicationInfo().nativeLibraryDir);
-        for (String program : new String[]{"libproot.so", "libproot-loader.so"}) {
+        for (String program : new String[]{"libproot.so", "libproot-loader.so", "libandroid-cli.so"}) {
             if (!new File(nativeDirectory, program).canExecute()) {
                 throw new IOException("The APK's ARM64 executable is unavailable: " + program);
             }
         }
         return new DebianRootfs(root, runtime, nativeDirectory, writeResolver(context, runtime));
-    }
-
-    private static void installAndroidCli(Context context, Path root) throws IOException, ErrnoException {
-        Path script = root.resolve("usr/local/bin/android-cli");
-        Files.createDirectories(script.getParent());
-        try (InputStream asset = context.getAssets().open("android-cli")) {
-            Path temporary = Files.createTempFile(script.getParent(), ".android-cli-", null);
-            try {
-                Files.copy(asset, temporary, StandardCopyOption.REPLACE_EXISTING);
-                Os.chmod(temporary.toString(), 0755);
-                Files.move(temporary, script, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } finally {
-                Files.deleteIfExists(temporary);
-            }
-        }
-        AndroidCli.start(context, root.resolve("run/debian-shell/android-cli.sock"));
     }
 
     TerminalSession openShell(TerminalSessionClient client) {
@@ -131,6 +114,7 @@ final class DebianRootfs {
             new File(nativeDirectory, "libproot.so").getPath(),
             "--kill-on-exit", "--link2symlink", "-0", "-r", root.getPath(),
             "-b", "/dev", "-b", "/proc", "-b", "/sys",
+            "-b", new File(nativeDirectory, "libandroid-cli.so").getPath() + ":/usr/local/bin/android-cli!",
             "-b", new File(runtime, "shm").getPath() + ":/dev/shm", "-w", "/root"
         ));
         if (resolver != null) {

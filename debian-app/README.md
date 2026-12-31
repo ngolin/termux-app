@@ -43,7 +43,18 @@ Use **View logs** for the latest service output. The SSH and cron adapters send 
 
 ## Android command-line interface
 
-`android-cli` is built into the APK and works from Debian's default PATH. It sends commands to the Android process over an app-private Unix socket and prints a JSON reply. A nonzero exit status indicates that the request could not be completed, including when the user cancels.
+The APK ships a statically linked C client. PRoot maps the app's native executable to `/usr/local/bin/android-cli` for both shell sessions and supervised services. Help is available locally. Other commands send arguments to the Android process over an app-private Unix socket and print a JSON reply. A nonzero exit status indicates that the request could not be completed, including when the user cancels.
+
+Use the built-in Chinese help to look up permissions and copy complete Intent requests. The SMS and dialer examples open an editor or dial pad. The WeChat example targets `com.tencent.mm` for plain text sharing. Choose the recipient and confirm in the target app. A `submitted` reply indicates that Android accepted the launch request.
+
+```sh
+android-cli help
+android-cli help sms
+android-cli help phone
+android-cli help wechat
+android-cli help permission READ_SMS
+android-cli help intent android.intent.action.SEND
+```
 
 ```sh
 android-cli permission catalog
@@ -59,7 +70,7 @@ android-cli intent start --action android.intent.action.OPEN_DOCUMENT --mime tex
 
 Open the terminal on the phone before requesting a permission or launching an Android activity. Android shows its own permission prompt or app settings. The catalog reports the platform permissions visible to the app, and the request command accepts runtime permissions declared by Debian Shell. `sms list` requires `READ_SMS`, which Android restricts by install source as well as user consent. `sms compose` and `phone dial` open the system messaging or dialing UI.
 
-`intent send` accepts one JSON object. Pass it as an argument or use `--stdin` to pass it from a file or pipe. For example, an agent can open the system dialer with this request.
+`intent send` accepts one JSON object. Pass it as an argument or use `--stdin` to pass it from a file or pipe. The entire request including arguments and framing is limited to 16 KiB. For example, an agent can open the system dialer with this request.
 
 ```sh
 android-cli --stdin intent send <<'JSON'
