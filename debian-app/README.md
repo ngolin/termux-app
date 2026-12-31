@@ -31,6 +31,8 @@ apt update
 apt install --no-install-recommends runit openssh-server cron
 ```
 
+A host embedding Debian Shell may provision a private copy of the Debian runit tools in `/opt/debian-shell/runit/usr/bin`. The service bridge falls back to that directory when the tools are absent from the normal PATH. This leaves dpkg and login shells unchanged. With just the private copy, use the Services UI or `/opt/debian-shell/runit/usr/bin/sv status NAME` in a terminal. Installing runit through APT still works.
+
 Open **Services** from the terminal toolbar, enable the desired services and tap **Start supervisor**. Enabling adds a persistent link under `/etc/debian-shell/service`. While runit is active, use the app or `sv status ssh`, `sv stop ssh`, or `sv restart ssh` in Bash. A service stopped with `sv stop` starts again with the next supervisor. **Disable and stop** removes it from the next startup. A failed daemon restarts while runit is supervising it.
 
 Android keeps the supervisor in a foreground service with a notification. Leaving the terminal, closing its shell or removing the app's task leaves the supervisor running while Android keeps the app process alive. **Stop supervisor** stops the daemons and disables automatic startup on the next app launch. If Android kills or force-stops the app, the daemons stop. Opening the app again starts the supervisor when its saved setting is enabled.

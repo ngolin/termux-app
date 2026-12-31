@@ -65,10 +65,14 @@ final class RunitServices {
     }
 
     boolean installed() {
-        return Files.isExecutable(rootfs.path("/usr/bin/runsvdir"))
-            && Files.isExecutable(rootfs.path("/usr/bin/runsv"))
-            && Files.isExecutable(rootfs.path("/usr/bin/sv"))
-            && Files.isExecutable(rootfs.path("/usr/bin/svlogd"));
+        return installedIn("/usr/bin/") || installedIn("/opt/debian-shell/runit/usr/bin/");
+    }
+
+    private boolean installedIn(String directory) {
+        for (String name : new String[]{"runsvdir", "runsv", "sv", "svlogd"}) {
+            if (!Files.isExecutable(rootfs.path(directory + name))) return false;
+        }
+        return true;
     }
 
     Process supervise() throws IOException {

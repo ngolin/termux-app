@@ -1,6 +1,8 @@
 #!/bin/sh
 set -eu
 
+# An optional app-managed runtime stays outside dpkg's tree. Prefer Debian's tools.
+export PATH="$PATH:/opt/debian-shell/runit/usr/bin"
 managed=/usr/local/share/debian-shell/runit
 custom=/etc/debian-shell/sv
 
@@ -81,7 +83,7 @@ case "$1" in
         done | sort -u | while IFS= read -r name; do
             if [ -L "$SVDIR/$name" ]; then
                 status=
-                if [ -x /usr/bin/sv ] && [ "$2" = running ]; then
+                if command -v sv >/dev/null && [ "$2" = running ]; then
                     status=$(sv status "$name" 2>&1) || :
                 fi
                 printf '%s\t1\t%s\n' "$name" "$status"
