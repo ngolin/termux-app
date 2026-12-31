@@ -21,9 +21,9 @@ android {
     defaultConfig {
         applicationId 'io.termax.debian'
         minSdkVersion 28
-        targetSdkVersion project.properties.targetSdkVersion.toInteger()
-        versionCode 6
-        versionName '0.1.5'
+        targetSdkVersion 36
+        versionCode 7
+        versionName '0.1.6'
 
         ndk {
             abiFilters 'arm64-v8a'
@@ -33,6 +33,18 @@ android {
     sourceSets.main {
         assets.srcDir payload.map { it.dir('assets') }
         jniLibs.srcDir payload.map { it.dir('jniLibs') }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
+
+    androidResources {
+        noCompress += 'xz'
     }
 
     packagingOptions {
@@ -49,4 +61,5 @@ android {
 
 dependencies {
     implementation project(':terminal-view')
+    implementation 'org.tukaani:xz:1.13'
 }

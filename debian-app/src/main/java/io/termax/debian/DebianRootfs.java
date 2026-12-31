@@ -1,6 +1,7 @@
 package io.termax.debian;
 
 import android.content.Context;
+import android.content.res.AssetManager;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.Network;
@@ -9,6 +10,8 @@ import android.system.Os;
 
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalSessionClient;
+
+import org.tukaani.xz.XZInputStream;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -124,7 +127,9 @@ final class DebianRootfs {
     private static void unpack(Context context, File staging) throws IOException, ErrnoException {
         String metadata = null;
         byte[] buffer = new byte[64 * 1024];
-        try (ZipInputStream archive = new ZipInputStream(new BufferedInputStream(context.getAssets().open("debian.zip")))) {
+        try (InputStream asset = context.getAssets().open("debian.zip.xz", AssetManager.ACCESS_STREAMING);
+             XZInputStream compressed = new XZInputStream(new BufferedInputStream(asset), 16 * 1024);
+             ZipInputStream archive = new ZipInputStream(compressed)) {
             for (ZipEntry entry; (entry = archive.getNextEntry()) != null; ) {
                 String name = entry.getName();
                 if (name.equals("metadata.tsv") && metadata == null) {
@@ -147,6 +152,8 @@ final class DebianRootfs {
                     }
                 }
             }
+            // ZipInputStream stops at the central directory. Read the XZ trailer as well.
+            while (compressed.read(buffer) != -1) { }
         }
         if (metadata == null) {
             throw new IOException("The Debian image is missing file metadata.");

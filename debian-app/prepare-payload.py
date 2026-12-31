@@ -4,6 +4,7 @@
 import hashlib
 from io import BytesIO
 import json
+import lzma
 import os
 from pathlib import Path, PurePosixPath
 import shlex
@@ -66,11 +67,11 @@ def get_debian_layer(directory):
     return download(directory, filename, DEBIAN_LAYER, request)
 
 
-def build_rootfs(layer, destination):
+def write_rootfs_zip(layer, destination):
     # Keep symlinks separate so installation never traverses one while writing a file.
     manifest = []
     apt_lists = PurePosixPath("var/lib/apt/lists")
-    with tarfile.open(layer) as tar, zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
+    with tarfile.open(layer) as tar, zipfile.ZipFile(destination, "w", zipfile.ZIP_STORED) as archive:
         members = tar.getmembers()
         symlinks = {PurePosixPath(item.name) for item in members if item.issym()}
         for item in members:
@@ -96,7 +97,6 @@ def build_rootfs(layer, destination):
                 if item.islnk() and not tar.getmember(item.linkname).isfile():
                     raise ValueError(f"Unsupported hardlink {path} -> {item.linkname}")
                 entry = zipfile.ZipInfo(f"root/{path}")
-                entry.compress_type = zipfile.ZIP_DEFLATED
                 with archive.open(entry, "w") as output, tar.extractfile(item) as content:
                     shutil.copyfileobj(content, output)
             else:
@@ -104,8 +104,16 @@ def build_rootfs(layer, destination):
             manifest.append(f"{item.mode & 0o1777:o}\t{path}\n")
 
         entry = zipfile.ZipInfo("metadata.tsv")
-        entry.compress_type = zipfile.ZIP_DEFLATED
         archive.writestr(entry, "".join(manifest))
+
+
+def build_rootfs(layer, destination):
+    # A seekable ZIP records sizes in the local headers for Android's ZipInputStream.
+    with tempfile.TemporaryFile() as archive:
+        write_rootfs_zip(layer, archive)
+        archive.seek(0)
+        with lzma.open(destination, "wb", preset=6) as compressed:
+            shutil.copyfileobj(archive, compressed, length=1024 * 1024)
 
 
 def replace_elf_string(data, original, replacement):
@@ -174,7 +182,8 @@ def main(output, ndk):
     for directory in (downloads, notices, native_directory):
         directory.mkdir(parents=True, exist_ok=True)
 
-    build_rootfs(get_debian_layer(downloads), assets / "debian.zip")
+    (assets / "debian.zip").unlink(missing_ok=True)
+    build_rootfs(get_debian_layer(downloads), assets / "debian.zip.xz")
     with tempfile.TemporaryDirectory(prefix="debian-proot-") as directory:
         work = Path(directory)
         native_sources = {"libtalloc": "lib/libtalloc.so.2.6.0",
