@@ -35,6 +35,9 @@ public interface TerminalViewClient {
     /** Override the Android input type for the selected terminal, or use the standard behavior. */
     default Integer getTerminalInputType() { return null; }
 
+    /** Keep composing updates in the editor until an explicit commit or terminal key. */
+    default boolean shouldDeferComposingText() { return false; }
+
     boolean shouldUseCtrlSpaceWorkaround();
 
     boolean isTerminalViewSelected();

@@ -113,6 +113,7 @@ public final class DebianActivity extends Activity {
         control.setText("Ctrl");
         styleKey(control);
         control.setOnCheckedChangeListener((view, checked) -> {
+            if (checked) terminal.commitInputMethodText();
             shell.control = checked;
             view.setTextColor(checked ? 0xffff7198 : Color.WHITE);
             terminal.requestFocus();
@@ -135,6 +136,7 @@ public final class DebianActivity extends Activity {
         button.setOnClickListener(v -> {
             if (shell.session == null || shell.session.getEmulator() == null) return;
             terminal.requestFocus();
+            terminal.commitInputMethodText();
             action.run();
         });
         keys.addView(button, new LinearLayout.LayoutParams(dp(40), -1, 1));
@@ -303,6 +305,7 @@ public final class DebianActivity extends Activity {
             // A password input type can force the system's secure keyboard.
             return InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
         }
+        @Override public boolean shouldDeferComposingText() { return true; }
         @Override public boolean shouldUseCtrlSpaceWorkaround() { return false; }
         @Override public boolean isTerminalViewSelected() { return true; }
         @Override public boolean onKeyDown(int keyCode, KeyEvent event, TerminalSession source) { return false; }

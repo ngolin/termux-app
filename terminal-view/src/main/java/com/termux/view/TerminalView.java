@@ -124,6 +124,7 @@ public final class TerminalView extends View {
     private String[] mAutoFillHints = new String[0];
 
     private final boolean mAccessibilityEnabled;
+    private Runnable mCommitInputMethodText;
 
     /** The {@link KeyEvent} is generated from a virtual keyboard, like manually with the {@link KeyEvent#KeyEvent(int, int)} constructor. */
     public final static int KEY_EVENT_SOURCE_VIRTUAL_KEYBOARD = KeyCharacterMap.VIRTUAL_KEYBOARD; // -1
@@ -311,7 +312,8 @@ public final class TerminalView extends View {
         // an alternate view is not selected, like an EditText. This is necessary if an activity is
         // initially started with the alternate view or if activity is returned to from another app
         // and the alternate view was the one selected the last time.
-        if (mClient.isTerminalViewSelected()) {
+        boolean terminalSelected = mClient.isTerminalViewSelected();
+        if (terminalSelected) {
             Integer inputType = mClient.getTerminalInputType();
             if (inputType != null) {
                 outAttrs.inputType = inputType;
@@ -343,15 +345,22 @@ public final class TerminalView extends View {
         // keyboard on Android TV (see https://github.com/termux/termux-app/issues/221).
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN;
 
-        return new BaseInputConnection(this, true) {
+        boolean deferComposingText = terminalSelected && mClient.shouldDeferComposingText();
+        class TerminalInputConnection extends BaseInputConnection {
+
+            TerminalInputConnection() {
+                super(TerminalView.this, true);
+            }
 
             @Override
             public boolean finishComposingText() {
                 if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) mClient.logInfo(LOG_TAG, "IME: finishComposingText()");
-                super.finishComposingText();
-
-                sendTextToTerminal(getEditable());
-                getEditable().clear();
+                // Some IMEs finish and immediately replace the draft on each keystroke.
+                // Retain the composing span until the IME commits it or sends a terminal key.
+                if (!deferComposingText) {
+                    super.finishComposingText();
+                    commitEditableText();
+                }
                 return true;
             }
 
@@ -360,14 +369,21 @@ public final class TerminalView extends View {
                 if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) {
                     mClient.logInfo(LOG_TAG, "IME: commitText(\"" + text + "\", " + newCursorPosition + ")");
                 }
+                if (deferComposingText && text.length() == 1 && Character.isISOControl(text.charAt(0))) {
+                    commitEditableText();
+                }
                 super.commitText(text, newCursorPosition);
 
-                if (mEmulator == null) return true;
-
-                Editable content = getEditable();
-                sendTextToTerminal(content);
-                content.clear();
+                if (mEmulator != null) commitEditableText();
                 return true;
+            }
+
+            @Override
+            public boolean sendKeyEvent(KeyEvent event) {
+                if (deferComposingText && event.getAction() == KeyEvent.ACTION_DOWN) {
+                    commitEditableText();
+                }
+                return super.sendKeyEvent(event);
             }
 
             @Override
@@ -375,10 +391,22 @@ public final class TerminalView extends View {
                 if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) {
                     mClient.logInfo(LOG_TAG, "IME: deleteSurroundingText(" + leftLength + ", " + rightLength + ")");
                 }
+                if (deferComposingText && getEditable().length() != 0) {
+                    return super.deleteSurroundingText(leftLength, rightLength);
+                }
                 // The stock Samsung keyboard with 'Auto check spelling' enabled sends leftLength > 1.
                 KeyEvent deleteKey = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL);
                 for (int i = 0; i < leftLength; i++) sendKeyEvent(deleteKey);
                 return super.deleteSurroundingText(leftLength, rightLength);
+            }
+
+            void commitEditableText() {
+                Editable content = getEditable();
+                if (content.length() == 0) return;
+                String text = content.toString();
+                removeComposingSpans(content);
+                content.clear();
+                sendTextToTerminal(text);
             }
 
             void sendTextToTerminal(CharSequence text) {
@@ -437,7 +465,15 @@ public final class TerminalView extends View {
                 }
             }
 
-        };
+        }
+
+        TerminalInputConnection connection = new TerminalInputConnection();
+        mCommitInputMethodText = deferComposingText ? connection::commitEditableText : null;
+        return connection;
+    }
+
+    public void commitInputMethodText() {
+        if (mCommitInputMethodText != null) mCommitInputMethodText.run();
     }
 
     @Override
@@ -774,6 +810,7 @@ public final class TerminalView extends View {
         if (TERMINAL_VIEW_KEY_LOGGING_ENABLED)
             mClient.logInfo(LOG_TAG, "onKeyDown(keyCode=" + keyCode + ", isSystem()=" + event.isSystem() + ", event=" + event + ")");
         if (mEmulator == null) return true;
+        if (!event.isSystem() && keyCode != KeyEvent.KEYCODE_LANGUAGE_SWITCH) commitInputMethodText();
         if (isSelectingText()) {
             stopTextSelectionMode();
         }
