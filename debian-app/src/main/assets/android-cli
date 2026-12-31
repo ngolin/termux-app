@@ -1,0 +1,48 @@
+#!/usr/bin/perl
+use strict;
+use warnings;
+use Socket qw(AF_UNIX SOCK_STREAM sockaddr_un SHUT_WR);
+
+if (!@ARGV || $ARGV[0] eq '--help' || $ARGV[0] eq 'help') {
+    print <<'HELP';
+Usage: android-cli COMMAND [OPTIONS]
+
+  permission catalog
+  permission list
+  permission settings
+  permission check NAME
+  permission request NAME [--timeout SECONDS]
+  battery status
+  sms list [--limit N]
+  sms compose NUMBER [MESSAGE]
+  phone dial NUMBER
+  intent start --action ACTION [--data URI] [--mime TYPE] [--category CATEGORY]
+      [--package PACKAGE | --component PACKAGE/CLASS] [--extras JSON]
+      [--for-result] [--timeout SECONDS]
+  intent broadcast --action ACTION (--package PACKAGE | --component PACKAGE/CLASS)
+      [--extras JSON] [--ordered] [--timeout SECONDS]
+  intent listen --action ACTION [--timeout SECONDS]
+  document read ID
+HELP
+    exit 0;
+}
+
+socket(my $socket, AF_UNIX, SOCK_STREAM, 0) or die "android-cli: socket: $!\n";
+connect($socket, sockaddr_un('/run/debian-shell/android-cli.sock'))
+    or die "android-cli: Android bridge unavailable. Open Debian Shell. ($!)\n";
+binmode($socket);
+binmode(STDOUT);
+my $request = join("\0", '1', @ARGV, '');
+my $offset = 0;
+while ($offset < length($request)) {
+    my $written = syswrite($socket, $request, length($request) - $offset, $offset);
+    $written or die "android-cli: write: $!\n";
+    $offset += $written;
+}
+shutdown($socket, SHUT_WR) or die "android-cli: shutdown: $!\n";
+my $code = <$socket>;
+defined($code) && $code =~ /\A[0-9]+\n\z/ or die "android-cli: invalid bridge reply\n";
+my $response = <$socket>;
+defined($response) or die "android-cli: missing bridge reply\n";
+print $response;
+exit int($code);

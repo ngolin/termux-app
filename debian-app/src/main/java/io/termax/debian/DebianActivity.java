@@ -56,6 +56,18 @@ public final class DebianActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        AndroidCli.foreground(this, true);
+    }
+
+    @Override
+    protected void onPause() {
+        AndroidCli.foreground(this, false);
+        super.onPause();
+    }
+
+    @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         shell = (Shell) getLastNonConfigurationInstance();

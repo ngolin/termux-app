@@ -40,3 +40,25 @@ The SSH adapter listens on `127.0.0.1:22222` and accepts public keys from `/root
 The app discovers executable `run` scripts under `/etc/debian-shell/sv/<name>`, its SSH and cron adapters, and Debian package definitions under `/etc/sv` and `/usr/share/runit/sv`, in that order. Put custom definitions in `/etc/debian-shell/sv` before enabling them and run your program in the foreground using `exec`. To replace a selected definition with a custom one, disable it and enable it again. Debian's package-owned service directory remains separate from the app's enabled list.
 
 Use **View logs** for the latest service output. The SSH and cron adapters send their console output through `svlogd` to `/var/log/debian-shell/<name>/current`. Custom services can use their own executable `log/run` and point it to the same location, or inherit the supervisor's console.
+
+## Android command-line interface
+
+`android-cli` is built into the APK and works from Debian's default PATH. It sends commands to the Android process over an app-private Unix socket and prints a JSON reply. A nonzero exit status indicates that the request could not be completed, including when the user cancels.
+
+```sh
+android-cli permission catalog
+android-cli permission list
+android-cli permission check POST_NOTIFICATIONS
+android-cli permission request POST_NOTIFICATIONS
+android-cli permission settings
+android-cli battery status
+android-cli intent listen --action android.intent.action.BATTERY_CHANGED
+android-cli intent start --action android.intent.action.OPEN_DOCUMENT --mime text/plain \
+  --category android.intent.category.OPENABLE --for-result --timeout 120
+```
+
+Open the terminal on the phone before requesting a permission or launching an Android activity. Android shows its own permission prompt or app settings. The catalog reports the platform permissions visible to the app, and the request command accepts runtime permissions declared by Debian Shell. `sms list` requires `READ_SMS`, which Android restricts by install source as well as user consent. `sms compose` and `phone dial` open the system messaging or dialing UI.
+
+`intent start` can target an action, package, or component. `--for-result` returns Android's result code and supported data fields. If the document picker returns a readable URI, the bridge captures up to 1 MiB while Android's temporary grant is active. Use the returned `document_id` with `android-cli document read ID` to read the snapshot as Base64. Up to eight snapshots are kept in memory for the current app process. `intent broadcast` requires a package or component. Ordered broadcasts return result data when the receiver provides it. `intent listen` waits for one supported battery or power event. See `android-cli --help` for options.
+
+Android permissions apply to Debian Shell's app UID. All processes using the bridge in that UID share these permissions. The request dispatcher is the point where a future agent policy can enforce per-agent rules once there are verifiable agent identities.
